@@ -67,7 +67,13 @@ def clean(doc: dict) -> dict:
 
 
 # ---------- Models ----------
-Role = Literal["customer", "master", "vendor", "admin"]
+Role = Literal[
+    "customer", "master", "supplier", "sex", "factory",
+    "designer", "technician", "admin",
+    # legacy (migrated on startup to supplier)
+    "vendor",
+]
+SupplierType = Literal["accessories", "mdf_laminate", "wood_timber"]
 OrderStatus = Literal["pending", "confirmed", "shipped", "delivered", "cancelled"]
 
 
@@ -78,6 +84,11 @@ class UserRegister(BaseModel):
     role: Role
     phone: Optional[str] = None
     city: Optional[str] = "Bakı"
+    # role-specific optional hints at registration
+    supplier_type: Optional[SupplierType] = None
+    services: Optional[List[str]] = None  # sex: cutting, edge_banding, drilling
+    capacity: Optional[str] = None  # factory: small, medium, large
+    machine_expertise: Optional[List[str]] = None  # technician
 
 
 class UserLogin(BaseModel):
@@ -92,9 +103,10 @@ class UserPublic(BaseModel):
     role: Role
     phone: Optional[str] = None
     city: Optional[str] = None
-    # vendor-only
+    # supplier / vendor (legacy)
     vendor_name: Optional[str] = None
-    # master-only
+    supplier_type: Optional[SupplierType] = None
+    # master / designer
     bio: Optional[str] = None
     specialties: List[str] = []
     portfolio: List[str] = []
@@ -102,6 +114,17 @@ class UserPublic(BaseModel):
     reviews_count: int = 0
     verified: bool = False
     avatar: Optional[str] = None
+    # sex (cutting shop)
+    services: List[str] = []
+    price_cutting_per_m: Optional[float] = None
+    price_edge_banding_per_m: Optional[float] = None
+    price_drilling_per_hole: Optional[float] = None
+    # factory
+    capacity: Optional[str] = None
+    certifications: List[str] = []
+    # technician
+    machine_expertise: List[str] = []
+    visit_fee: Optional[float] = None
     created_at: datetime
 
 
@@ -261,15 +284,22 @@ async def register(body: UserRegister):
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Bu email artıq qeydiyyatdan keçib")
     user_id = str(uuid.uuid4())
+    # Normalize legacy "vendor" → "supplier"
+    role = "supplier" if body.role == "vendor" else body.role
+    # Default supplier_type to "accessories" for suppliers without explicit type
+    supplier_type = None
+    if role == "supplier":
+        supplier_type = body.supplier_type or "accessories"
     doc = {
         "id": user_id,
         "email": email,
         "name": body.name,
         "password_hash": hash_password(body.password),
-        "role": body.role,
+        "role": role,
         "phone": body.phone,
         "city": body.city or "Bakı",
-        "vendor_name": body.name if body.role == "vendor" else None,
+        "vendor_name": body.name if role in ("supplier", "factory") else None,
+        "supplier_type": supplier_type,
         "bio": "",
         "specialties": [],
         "portfolio": [],
@@ -277,10 +307,18 @@ async def register(body: UserRegister):
         "reviews_count": 0,
         "verified": False,
         "avatar": None,
+        "services": body.services or [],
+        "price_cutting_per_m": None,
+        "price_edge_banding_per_m": None,
+        "price_drilling_per_hole": None,
+        "capacity": body.capacity if role == "factory" else None,
+        "certifications": [],
+        "machine_expertise": body.machine_expertise or [],
+        "visit_fee": None,
         "created_at": datetime.now(timezone.utc),
     }
     await db.users.insert_one(doc)
-    token = create_access_token(user_id, email, body.role)
+    token = create_access_token(user_id, email, role)
     doc.pop("_id", None)
     doc.pop("password_hash", None)
     return {"token": token, "user": doc}
@@ -355,7 +393,7 @@ async def get_product(product_id: str):
 
 
 @api_router.post("/products", response_model=Product)
-async def create_product(body: ProductCreate, user: dict = Depends(require_role("vendor", "admin"))):
+async def create_product(body: ProductCreate, user: dict = Depends(require_role("supplier", "vendor", "admin"))):
     pid = str(uuid.uuid4())
     doc = {
         "id": pid,
@@ -371,7 +409,7 @@ async def create_product(body: ProductCreate, user: dict = Depends(require_role(
 
 
 @api_router.put("/products/{product_id}", response_model=Product)
-async def update_product(product_id: str, body: ProductUpdate, user: dict = Depends(require_role("vendor", "admin"))):
+async def update_product(product_id: str, body: ProductUpdate, user: dict = Depends(require_role("supplier", "vendor", "admin"))):
     p = await db.products.find_one({"id": product_id})
     if not p:
         raise HTTPException(status_code=404, detail="Məhsul tapılmadı")
@@ -386,7 +424,7 @@ async def update_product(product_id: str, body: ProductUpdate, user: dict = Depe
 
 
 @api_router.delete("/products/{product_id}")
-async def delete_product(product_id: str, user: dict = Depends(require_role("vendor", "admin"))):
+async def delete_product(product_id: str, user: dict = Depends(require_role("supplier", "vendor", "admin"))):
     p = await db.products.find_one({"id": product_id})
     if not p:
         raise HTTPException(status_code=404, detail="Məhsul tapılmadı")
@@ -493,7 +531,7 @@ async def checkout(body: CheckoutRequest, user: dict = Depends(require_role("cus
 
 @api_router.get("/orders", response_model=List[Order])
 async def list_orders(user: dict = Depends(get_current_user)):
-    if user["role"] == "vendor":
+    if user["role"] in ("vendor", "supplier"):
         q = {"vendor_id": user["id"]}
     elif user["role"] == "admin":
         q = {}
@@ -561,6 +599,78 @@ async def list_quotes(user: dict = Depends(get_current_user)):
     return [x async for x in cursor]
 
 
+# ---------- Routes: Users Directory (Mebel Hub) ----------
+DIRECTORY_ROLES = {
+    "supplier", "sex", "factory", "designer", "technician", "master",
+}
+
+
+class DirectoryProfileUpdate(BaseModel):
+    bio: Optional[str] = None
+    specialties: Optional[List[str]] = None
+    portfolio: Optional[List[str]] = None
+    avatar: Optional[str] = None
+    phone: Optional[str] = None
+    city: Optional[str] = None
+    # sex-specific
+    services: Optional[List[str]] = None
+    price_cutting_per_m: Optional[float] = None
+    price_edge_banding_per_m: Optional[float] = None
+    price_drilling_per_hole: Optional[float] = None
+    # factory
+    capacity: Optional[str] = None
+    certifications: Optional[List[str]] = None
+    # technician
+    machine_expertise: Optional[List[str]] = None
+    visit_fee: Optional[float] = None
+    # supplier
+    supplier_type: Optional[SupplierType] = None
+    vendor_name: Optional[str] = None
+
+
+@api_router.get("/directory/{role}", response_model=List[UserPublic])
+async def directory(role: str, search: Optional[str] = None, city: Optional[str] = None,
+                    supplier_type: Optional[str] = None):
+    if role not in DIRECTORY_ROLES:
+        raise HTTPException(status_code=400, detail="Yanlış rol")
+    q: dict = {"role": role}
+    # Include legacy vendor under supplier
+    if role == "supplier":
+        q = {"role": {"$in": ["supplier", "vendor"]}}
+    if city:
+        q["city"] = city
+    if supplier_type:
+        q["supplier_type"] = supplier_type
+    if search:
+        q["$or"] = [
+            {"name": {"$regex": search, "$options": "i"}},
+            {"vendor_name": {"$regex": search, "$options": "i"}},
+            {"specialties": {"$regex": search, "$options": "i"}},
+            {"services": {"$regex": search, "$options": "i"}},
+            {"machine_expertise": {"$regex": search, "$options": "i"}},
+            {"bio": {"$regex": search, "$options": "i"}},
+        ]
+    cursor = db.users.find(q, {"_id": 0, "password_hash": 0}).sort([("verified", -1), ("rating", -1)])
+    return [u async for u in cursor]
+
+
+@api_router.get("/directory-user/{user_id}", response_model=UserPublic)
+async def directory_user(user_id: str):
+    u = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="İstifadəçi tapılmadı")
+    return u
+
+
+@api_router.put("/me/profile", response_model=UserPublic)
+async def update_my_profile(body: DirectoryProfileUpdate, user: dict = Depends(get_current_user)):
+    update = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if update:
+        await db.users.update_one({"id": user["id"]}, {"$set": update})
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
+    return u
+
+
 # ---------- Root ----------
 @api_router.get("/")
 async def root():
@@ -588,9 +698,28 @@ async def seed_demo():
     # Indexes
     await db.users.create_index("email", unique=True)
     await db.users.create_index("id", unique=True)
+    await db.users.create_index("role")
     await db.products.create_index("id", unique=True)
     await db.orders.create_index("id", unique=True)
     await db.quotes.create_index("id", unique=True)
+
+    # --- Migration: legacy "vendor" role → "supplier" with default supplier_type ---
+    await db.users.update_many(
+        {"role": "vendor"},
+        {"$set": {"role": "supplier"}},
+    )
+    await db.users.update_many(
+        {"role": "supplier", "$or": [{"supplier_type": {"$exists": False}}, {"supplier_type": None}]},
+        {"$set": {"supplier_type": "accessories"}},
+    )
+    # Ensure all users have the new fields
+    await db.users.update_many(
+        {"services": {"$exists": False}},
+        {"$set": {"services": [], "certifications": [], "machine_expertise": [],
+                  "capacity": None, "visit_fee": None, "supplier_type": None,
+                  "price_cutting_per_m": None, "price_edge_banding_per_m": None,
+                  "price_drilling_per_hole": None}},
+    )
 
     # Admin
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@mebelustasi.az")
@@ -600,8 +729,12 @@ async def seed_demo():
             "id": str(uuid.uuid4()), "email": admin_email, "name": "Admin",
             "password_hash": hash_password(admin_pw), "role": "admin",
             "phone": "+994501234567", "city": "Bakı",
-            "vendor_name": None, "bio": "", "specialties": [], "portfolio": [],
+            "vendor_name": None, "supplier_type": None,
+            "bio": "", "specialties": [], "portfolio": [],
             "rating": 0.0, "reviews_count": 0, "verified": True, "avatar": None,
+            "services": [], "price_cutting_per_m": None, "price_edge_banding_per_m": None,
+            "price_drilling_per_hole": None, "capacity": None, "certifications": [],
+            "machine_expertise": [], "visit_fee": None,
             "created_at": datetime.now(timezone.utc),
         })
 
@@ -615,7 +748,8 @@ async def seed_demo():
             "password_hash": hash_password("Demo123!"), "role": role,
             "phone": extra.get("phone", "+994501234567"),
             "city": extra.get("city", "Bakı"),
-            "vendor_name": extra.get("vendor_name") if role == "vendor" else None,
+            "vendor_name": extra.get("vendor_name") if role in ("supplier", "factory") else None,
+            "supplier_type": extra.get("supplier_type") if role == "supplier" else None,
             "bio": extra.get("bio", ""),
             "specialties": extra.get("specialties", []),
             "portfolio": extra.get("portfolio", []),
@@ -623,23 +757,42 @@ async def seed_demo():
             "reviews_count": extra.get("reviews_count", 0),
             "verified": extra.get("verified", False),
             "avatar": extra.get("avatar"),
+            "services": extra.get("services", []),
+            "price_cutting_per_m": extra.get("price_cutting_per_m"),
+            "price_edge_banding_per_m": extra.get("price_edge_banding_per_m"),
+            "price_drilling_per_hole": extra.get("price_drilling_per_hole"),
+            "capacity": extra.get("capacity"),
+            "certifications": extra.get("certifications", []),
+            "machine_expertise": extra.get("machine_expertise", []),
+            "visit_fee": extra.get("visit_fee"),
             "created_at": datetime.now(timezone.utc),
         }
         await db.users.insert_one(doc)
         return doc
 
     ikel = await ensure_user(
-        "ikel@mebelustasi.az", "İKEL MT", "vendor",
-        vendor_name="İKEL MT", city="Bakı", verified=True,
+        "ikel@mebelustasi.az", "İKEL MT", "supplier",
+        vendor_name="İKEL MT", supplier_type="accessories", city="Bakı", verified=True,
         bio="Premium mebel aksesuarları istehsalçısı",
     )
     baku_hw = await ensure_user(
-        "baku@mebelustasi.az", "Bakı Hardware", "vendor",
-        vendor_name="Bakı Hardware", city="Bakı",
+        "baku@mebelustasi.az", "Bakı Hardware", "supplier",
+        vendor_name="Bakı Hardware", supplier_type="accessories", city="Bakı",
     )
     sumqayit_hw = await ensure_user(
-        "sumqayit@mebelustasi.az", "Sumqayıt Mebel", "vendor",
-        vendor_name="Sumqayıt Mebel", city="Sumqayıt",
+        "sumqayit@mebelustasi.az", "Sumqayıt Mebel", "supplier",
+        vendor_name="Sumqayıt Mebel", supplier_type="accessories", city="Sumqayıt",
+    )
+    # New supplier types
+    await ensure_user(
+        "mdf@mebelustasi.az", "Azər MDF Import", "supplier",
+        vendor_name="Azər MDF Import", supplier_type="mdf_laminate", city="Bakı", verified=True,
+        bio="Türkiyə və Almaniya MDF-lərinin rəsmi distribütoru. 18mm, 25mm, laminat.",
+    )
+    await ensure_user(
+        "agac@mebelustasi.az", "Qafqaz Ağac", "supplier",
+        vendor_name="Qafqaz Ağac", supplier_type="wood_timber", city="Gəncə",
+        bio="Palıd, şam, qoz taxtaları. Quru kərəntə.",
     )
 
     # Masters
@@ -656,16 +809,74 @@ async def seed_demo():
         city="Sumqayıt", rating=4.6, reviews_count=12,
         bio="Fərdi dizayn mebel ustası. Ofis və ev üçün.",
         specialties=["Ofis mebeli", "TV stendi"],
-        portfolio=[CRAFT_IMG_2, CRAFT_IMG_1],
-        avatar=CRAFT_IMG_1,
+        portfolio=[CRAFT_IMG_2, CRAFT_IMG_1], avatar=CRAFT_IMG_1,
     )
     await ensure_user(
         "kamran@mebelustasi.az", "Kamran Məmmədov", "master",
         city="Bakı", verified=True, rating=4.8, reviews_count=34,
         bio="Premium mətbəx və banyo mebelləri. İKEL MT sertifikatlı usta.",
         specialties=["Mətbəx", "Banyo", "Fasad"],
-        portfolio=[CRAFT_IMG_1, MASTER_IMG_1, CRAFT_IMG_2],
-        avatar=CRAFT_IMG_2,
+        portfolio=[CRAFT_IMG_1, MASTER_IMG_1, CRAFT_IMG_2], avatar=CRAFT_IMG_2,
+    )
+
+    # Sex / Cutting shops
+    await ensure_user(
+        "cnc-sabunchu@mebelustasi.az", "Sabunçu CNC Kəsim", "sex",
+        city="Bakı", verified=True, rating=4.7, reviews_count=48,
+        bio="CNC kəsim, kənar yapışdırma, deşik açılması. 24 saat içində hazır.",
+        services=["cutting", "edge_banding", "drilling"],
+        price_cutting_per_m=0.50, price_edge_banding_per_m=1.20, price_drilling_per_hole=0.10,
+        portfolio=[CRAFT_IMG_2], avatar=CRAFT_IMG_2,
+    )
+    await ensure_user(
+        "sex-binaqadi@mebelustasi.az", "Binəqədi Laminat Kəsim", "sex",
+        city="Bakı", rating=4.3, reviews_count=19,
+        bio="Laminat MDF ixtisaslaşması. Böyük tirajlı sifarişlər.",
+        services=["cutting", "edge_banding"],
+        price_cutting_per_m=0.45, price_edge_banding_per_m=1.00,
+        portfolio=[CRAFT_IMG_1],
+    )
+
+    # Factories
+    await ensure_user(
+        "aznav-factory@mebelustasi.az", "AzNav Mebel Fabriki", "factory",
+        vendor_name="AzNav Mebel Fabriki", city="Sumqayıt", verified=True, rating=4.8, reviews_count=11,
+        bio="Böyük həcmli ofis və mehmanxana mebeli istehsalçısı. 500+ m² sahə.",
+        capacity="large",
+        certifications=["ISO 9001", "FSC"],
+        portfolio=[MASTER_IMG_1, CRAFT_IMG_1],
+    )
+    await ensure_user(
+        "olimp-factory@mebelustasi.az", "Olimp Mebel", "factory",
+        vendor_name="Olimp Mebel", city="Bakı", rating=4.5, reviews_count=6,
+        bio="Ev mebeli və fərdi sifariş. Orta həcm.",
+        capacity="medium",
+        certifications=["ISO 9001"],
+    )
+
+    # Designers
+    await ensure_user(
+        "aytən-design@mebelustasi.az", "Aytən Məmmədova", "designer",
+        city="Bakı", verified=True, rating=4.9, reviews_count=17,
+        bio="İnteryer dizayneri. 3D vizualizasiya, fərdi mebel layihələri.",
+        specialties=["İnteryer", "3D Render", "Mətbəx"],
+        portfolio=[CRAFT_IMG_1, CRAFT_IMG_2, MASTER_IMG_1], avatar=CRAFT_IMG_1,
+    )
+
+    # Technicians
+    await ensure_user(
+        "tech-vugar@mebelustasi.az", "Vüqar Həsənov", "technician",
+        city="Bakı", verified=True, rating=4.9, reviews_count=29,
+        bio="CNC və edge-banding maşınlarının quraşdırılması və təmiri. 20+ il təcrübə.",
+        machine_expertise=["CNC", "Edge-banding", "Drilling"],
+        visit_fee=50.0,
+    )
+    await ensure_user(
+        "tech-nicat@mebelustasi.az", "Nicat Abbasov", "technician",
+        city="Sumqayıt", rating=4.5, reviews_count=14,
+        bio="Mebel avadanlığının elektronika və pnevmatika təmiri.",
+        machine_expertise=["CNC", "Electronics", "Pneumatics"],
+        visit_fee=40.0,
     )
 
     # Customer

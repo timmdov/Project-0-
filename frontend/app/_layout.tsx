@@ -17,6 +17,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="product/[id]" options={{ presentation: "card" }} />
             <Stack.Screen name="master/[id]" options={{ presentation: "card" }} />
+            <Stack.Screen name="directory/[role]" options={{ presentation: "card" }} />
             <Stack.Screen name="checkout" />
             <Stack.Screen name="orders" />
             <Stack.Screen name="vendor-products" />

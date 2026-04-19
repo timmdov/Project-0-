@@ -31,7 +31,16 @@ export default function Profile() {
 
   const role = user.role;
   const roleLabel =
-    role === "customer" ? "Müştəri" : role === "master" ? "Usta" : role === "vendor" ? "Mağaza" : "Admin";
+    role === "customer" ? "Müştəri" :
+    role === "master" ? "Usta" :
+    role === "vendor" || role === "supplier" ? "Satıcı" :
+    role === "sex" ? "Sex / CNC" :
+    role === "factory" ? "Fabrik" :
+    role === "designer" ? "Dizayner" :
+    role === "technician" ? "Texnik" : "Admin";
+
+  // Workshop mode — XL buttons for dusty environments (sex + factory)
+  const workshop = role === "sex" || role === "factory";
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -62,9 +71,9 @@ export default function Profile() {
         </View>
 
         {/* Role-specific dashboard cards */}
-        {role === "vendor" && (
+        {(role === "vendor" || role === "supplier") && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Mağaza paneli</Text>
+            <Text style={styles.sectionTitle}>Satıcı paneli</Text>
             <MenuItem
               testID="vendor-products"
               icon="cube-outline"
@@ -82,9 +91,9 @@ export default function Profile() {
           </View>
         )}
 
-        {role === "master" && (
+        {(role === "master" || role === "designer") && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Usta paneli</Text>
+            <Text style={styles.sectionTitle}>{role === "designer" ? "Dizayner paneli" : "Usta paneli"}</Text>
             <MenuItem
               testID="master-portfolio"
               icon="images-outline"
@@ -109,6 +118,40 @@ export default function Profile() {
           </View>
         )}
 
+        {workshop && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{role === "sex" ? "Sex paneli" : "Fabrik paneli"} — İri düymələr</Text>
+            <WorkshopBtn
+              testID="ws-orders"
+              icon="receipt-outline"
+              label="GƏLƏN SİFARİŞLƏR"
+              onPress={() => router.push("/orders")}
+            />
+            <WorkshopBtn
+              testID="ws-profile"
+              icon="person-outline"
+              label="PROFİLİMİ REDAKTƏ ET"
+              onPress={() => router.push("/master-portfolio")}
+            />
+            <WorkshopBtn
+              testID="ws-catalog"
+              icon="storefront-outline"
+              label="MATERİAL AL"
+              onPress={() => router.push("/(tabs)/catalog")}
+            />
+          </View>
+        )}
+
+        {role === "technician" && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Texnik paneli</Text>
+            <MenuItem testID="tech-profile" icon="person-outline" label="Profilim"
+              desc="İxtisas, qiymət, şəhər" onPress={() => router.push("/master-portfolio")} />
+            <MenuItem testID="tech-requests" icon="chatbubbles-outline" label="Sorğular"
+              desc="Gələn iş müraciətləri" onPress={() => router.push("/quotes")} />
+          </View>
+        )}
+
         {role === "customer" && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Hesabım</Text>
@@ -128,6 +171,18 @@ export default function Profile() {
             />
           </View>
         )}
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Mebel Hub</Text>
+          <MenuItem testID="hub-all-sex" icon="cut-outline" label="Sex / CNC tap"
+            desc="Kəsim və kənar yapışdırma sexləri" onPress={() => router.push("/directory/sex")} />
+          <MenuItem testID="hub-all-factory" icon="business-outline" label="Fabrik tap"
+            desc="Böyük tirajlı istehsalçılar" onPress={() => router.push("/directory/factory")} />
+          <MenuItem testID="hub-all-technician" icon="build-outline" label="Texnik tap"
+            desc="Maşın təmir və quraşdırma" onPress={() => router.push("/directory/technician")} />
+          <MenuItem testID="hub-all-designer" icon="color-palette-outline" label="Dizayner tap"
+            desc="3D render və layihələndirmə" onPress={() => router.push("/directory/designer")} />
+        </View>
 
         <View style={styles.section}>
           <TouchableOpacity testID="logout-btn" style={styles.logoutBtn} onPress={onLogout}>
@@ -151,6 +206,16 @@ function MenuItem({ testID, icon, label, desc, onPress }: any) {
         <Text style={styles.menuDesc}>{desc}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color={colors.textLight} />
+    </TouchableOpacity>
+  );
+}
+
+function WorkshopBtn({ testID, icon, label, onPress }: any) {
+  return (
+    <TouchableOpacity testID={testID} style={styles.workshopBtn} onPress={onPress}>
+      <Ionicons name={icon} size={32} color="#fff" />
+      <Text style={styles.workshopBtnText}>{label}</Text>
+      <Ionicons name="chevron-forward" size={28} color="#fff" />
     </TouchableOpacity>
   );
 }
@@ -230,4 +295,21 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   logoutText: { color: colors.error, fontWeight: "700" },
+  workshopBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    backgroundColor: colors.primary,
+    paddingVertical: 22,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    marginBottom: 12,
+  },
+  workshopBtnText: {
+    flex: 1,
+    color: "#fff",
+    fontWeight: "900",
+    fontSize: 17,
+    letterSpacing: 0.5,
+  },
 });

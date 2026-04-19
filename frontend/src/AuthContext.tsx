@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { api, getToken, setToken } from "./api";
 
-export type Role = "customer" | "master" | "vendor" | "admin";
+export type Role =
+  | "customer" | "master" | "supplier" | "sex" | "factory"
+  | "designer" | "technician" | "admin"
+  | "vendor"; // legacy
+
+export type SupplierType = "accessories" | "mdf_laminate" | "wood_timber";
 
 export type User = {
   id: string;
@@ -11,6 +16,7 @@ export type User = {
   phone?: string;
   city?: string;
   vendor_name?: string;
+  supplier_type?: SupplierType | null;
   bio?: string;
   specialties?: string[];
   portfolio?: string[];
@@ -18,6 +24,14 @@ export type User = {
   reviews_count?: number;
   verified?: boolean;
   avatar?: string;
+  services?: string[];
+  price_cutting_per_m?: number | null;
+  price_edge_banding_per_m?: number | null;
+  price_drilling_per_hole?: number | null;
+  capacity?: string | null;
+  certifications?: string[];
+  machine_expertise?: string[];
+  visit_fee?: number | null;
 };
 
 type AuthCtx = {

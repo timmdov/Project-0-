@@ -119,6 +119,22 @@ export default function Home() {
           </TouchableOpacity>
         </View>
 
+        {/* Mebel Hub — new industrial roles */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Mebel Hub</Text>
+            <Text style={{ color: colors.textLight, fontSize: 11 }}>Bütün sənaye</Text>
+          </View>
+          <View style={styles.hubGrid}>
+            <HubCard icon="cut-outline" label="Sex / CNC" onPress={() => router.push("/directory/sex")} testID="hub-sex" />
+            <HubCard icon="business-outline" label="Fabriklər" onPress={() => router.push("/directory/factory")} testID="hub-factory" />
+            <HubCard icon="storefront-outline" label="Satıcılar" onPress={() => router.push("/directory/supplier")} testID="hub-supplier" />
+            <HubCard icon="color-palette-outline" label="Dizaynerlər" onPress={() => router.push("/directory/designer")} testID="hub-designer" />
+            <HubCard icon="build-outline" label="Texniklər" onPress={() => router.push("/directory/technician")} testID="hub-technician" />
+            <HubCard icon="hammer-outline" label="Ustalar" onPress={() => router.push("/(tabs)/masters")} testID="hub-master" />
+          </View>
+        </View>
+
         {/* İKEL MT Pinned brand */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -237,6 +253,17 @@ const styles = StyleSheet.create({
   },
   quickLabel: { fontWeight: "800", color: colors.primaryDark, marginTop: 8 },
   quickDesc: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  hubGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: spacing.md },
+  hubCard: {
+    width: "31%",
+    backgroundColor: "#fff",
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  hubLabel: { fontSize: 11, fontWeight: "800", color: colors.primaryDark, marginTop: 6, textAlign: "center" },
   section: { marginTop: spacing.lg },
   sectionHeader: {
     flexDirection: "row",
@@ -293,3 +320,12 @@ const styles = StyleSheet.create({
   masterRate: { fontSize: 11, fontWeight: "700", color: colors.text },
   masterCity: { fontSize: 11, color: colors.textMuted },
 });
+
+function HubCard({ icon, label, onPress, testID }: any) {
+  return (
+    <TouchableOpacity onPress={onPress} testID={testID} style={styles.hubCard}>
+      <Ionicons name={icon} size={26} color={colors.primary} />
+      <Text style={styles.hubLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
