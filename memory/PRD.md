@@ -34,12 +34,17 @@ Multi-vendor marketplace for Azerbaijan connecting furniture hardware vendors (�
 - **Language**: Azerbaijani
 
 ## Next Layers (pending)
-- Layer 5: Master rating/reviews, verified badge automation (5+ İKEL orders), shareable profile links
-- Layer 6: Job Board (customer project posts, master proposals), İKEL hardware suggestion sidebar
-- Layer 7: Super-Admin Command Center with Google Maps logistics
+- ✅ Layer 1 — Mebel Hub ecosystem roles (supplier subtypes, sex, factory, designer, technician) — COMPLETE
+- Layer 2: Cutting Request workflow (MDF buy → auto-forward dimensions to CNC sex, status tracker, linear-meter price calculator)
+- Layer 3: Technical Assets marketplace (machinery buy/sell, technician scheduling)
+- Layer 4: Custom Furniture Job Board (3D/sketch → designer bids → material list + İKEL suggestion)
+- Layer 5: Planet Group Logistics Engine (consolidation orders, QR-release escrow)
+- Layer 5 (Master rating reviews, verified badge automation)
+- Layer 6: Real-time Job Board + proposals
+- Layer 7: Super-Admin Command Center with Google Maps
 - Layer 8: AI Procurement Assistant (Claude Sonnet 4.5) — sketch → Bill of Materials
-- Layer 9: Escrow Wallet, vendor payouts, BNPL credit line
-- Layer 10: Planet Group Baku global sync, pre-order from China, container bookings
+- Layer 9: Escrow Wallet, vendor payouts, BNPL
+- Layer 10: Planet Group Baku global sync, China pre-order, container bookings
 
 ## Business Enhancement Hook
 Every non-İKEL product page can upsell the equivalent İKEL MT SKU at the top of search results — increasing İKEL margin on every cross-vendor sale (already implemented via `pinned` flag sort).
