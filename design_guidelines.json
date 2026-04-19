@@ -1,0 +1,151 @@
+{
+  "project_name": "Mebel Ustası",
+  "theme_archetype": "Archetype 4: Swiss & High-Contrast (Adapted for Premium B2B Mobile E-commerce)",
+  "color_scheme": {
+    "primary": {
+      "DEFAULT": "#0A192F",
+      "light": "#112240",
+      "dark": "#020C1B",
+      "foreground": "#FFFFFF"
+    },
+    "secondary": {
+      "DEFAULT": "#94A3B8",
+      "light": "#CBD5E1",
+      "dark": "#64748B",
+      "foreground": "#0A192F"
+    },
+    "accent": {
+      "DEFAULT": "#E2E8F0",
+      "silver_metallic": "#C0C0C0"
+    },
+    "background": "#F8FAFC",
+    "surface": "#FFFFFF",
+    "border": "#E2E8F0",
+    "status": {
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "error": "#EF4444"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "heading": "Outfit, sans-serif",
+      "body": "Manrope, sans-serif"
+    },
+    "scales": {
+      "h1": "text-3xl font-bold tracking-tight text-primary-dark",
+      "h2": "text-2xl font-semibold tracking-tight text-primary-dark",
+      "h3": "text-xl font-medium text-primary",
+      "body": "text-base text-gray-700 leading-relaxed",
+      "small": "text-sm text-gray-500",
+      "tiny": "text-xs font-medium tracking-wide uppercase text-secondary-dark"
+    }
+  },
+  "layout_and_spacing": {
+    "container": "w-full max-w-md mx-auto bg-background min-h-screen pb-20 relative shadow-2xl overflow-x-hidden",
+    "padding": {
+      "screen": "px-4 py-6",
+      "card": "p-4",
+      "section": "py-8"
+    },
+    "border_radius": {
+      "card": "rounded-2xl",
+      "button": "rounded-xl",
+      "input": "rounded-xl",
+      "badge": "rounded-full"
+    },
+    "shadows": {
+      "soft": "shadow-sm",
+      "card": "shadow-[0_4px_20px_-4px_rgba(10,25,47,0.08)]",
+      "floating": "shadow-[0_-8px_30px_-4px_rgba(10,25,47,0.12)]"
+    }
+  },
+  "components": {
+    "button": {
+      "primary": "bg-primary text-white font-medium rounded-xl py-3 px-6 hover:bg-primary-light transition-colors active:scale-95 flex items-center justify-center gap-2",
+      "secondary": "bg-accent text-primary-dark font-medium rounded-xl py-3 px-6 hover:bg-secondary-light transition-colors active:scale-95 flex items-center justify-center gap-2",
+      "outline": "bg-transparent border-2 border-primary text-primary font-medium rounded-xl py-3 px-6 hover:bg-primary/5 transition-colors active:scale-95"
+    },
+    "input": "w-full bg-white border border-border rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all",
+    "card": "bg-white rounded-2xl p-4 shadow-card border border-border/50",
+    "bottom_tab": "fixed bottom-0 w-full max-w-md mx-auto h-16 bg-white border-t border-border flex justify-around items-center px-2 z-50 shadow-floating pb-safe"
+  },
+  "pages_and_features": {
+    "global": {
+      "language": "Azerbaijani",
+      "navigation": "Bottom tab bar with: Ana səhifə (Home), Mağaza (Catalog), Ustalar (Masters), Səbət (Cart), Profil (Profile)."
+    },
+    "authentication": {
+      "layout": "Clean white background, large MU Logo top centered. Role selection using segmented control or tabs: Müştəri (Customer), Usta (Master), Mağaza (Vendor).",
+      "elements": "Phone number/email input, Password, Login CTA, Register link."
+    },
+    "customer_home": {
+      "hero": "Navy blue background banner with silver text highlighting 'İKEL MT' pinned brand. Search bar floating over the bottom edge.",
+      "sections": [
+        "Sürətli Axtarış (Quick Search: Hardware, Hire Master)",
+        "Önə Çıxan Brend: İKEL MT (Pinned Brand Carousel)",
+        "Top Ustalar (Top Masters horizontal scroll)"
+      ]
+    },
+    "hardware_catalog": {
+      "layout": "Grid of product cards (2 columns).",
+      "filters": "Horizontal scrolling pill chips (Kategoriya, Brend, Qiymət). İKEL MT is visually pinned/highlighted at the top.",
+      "product_card": "Image top, Brand label (tiny uppercase), Product Name (bold line-clamp-2), Price (navy blue), 'Səbətə at' (Add to cart) button."
+    },
+    "master_directory": {
+      "layout": "Vertical list of Master Cards.",
+      "master_card": "Avatar left, Name and verified checkmark right. Rating stars. Tags of expertise (Mətbəx, Şkaf). 'Sitat istə' (Request Quote) button."
+    },
+    "cart_and_checkout": {
+      "cart_view": "Group items by Vendor (Mağaza). 'Mağaza: İKEL MT' header above its items. Subtotals per vendor.",
+      "checkout": "Simple shipping form, payment method selector (mock). 'Sifarişi Təsdiqlə' (Confirm Order) button."
+    },
+    "dashboards": {
+      "vendor": "Stats at top (Gəlir, Sifarişlər). List of active products. 'Yeni Məhsul' (Add Product) FAB.",
+      "master": "Portfolio gallery grid. List of incoming quote requests (Gələn Sorğular). B2B shopping tab to buy hardware at discount."
+    }
+  },
+  "media": {
+    "logos": {
+      "main": "https://customer-assets.emergentagent.com/job_9f4a90b3-b7ee-4603-aed6-4540867fb14a/artifacts/zzb2k2lb_IMG_5422.png"
+    },
+    "images": {
+      "hero_background": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/9f4a90b3-b7ee-4603-aed6-4540867fb14a/images/0d0b79a15f761053bd5092f8b792e87601493f4c6c5251d3e3a268f06e78f233.png",
+        "description": "Abstract navy blue and silver premium background"
+      },
+      "hardware_banner": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/9f4a90b3-b7ee-4603-aed6-4540867fb14a/images/26c42aefe7fd78e5eb469ee0443a534069ba6a77170f3b4716e5ac2fd76e2192.png",
+        "description": "Premium furniture hardware on dark navy blue surface"
+      },
+      "master_placeholder_1": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/9f4a90b3-b7ee-4603-aed6-4540867fb14a/images/7905a8d585ddb8494ca984c4da1bceb8197e98a9d1a549e2e338eead1576d1d7.png",
+        "description": "Professional furniture craftsman portrait"
+      },
+      "craftsman_working_1": {
+        "url": "https://images.pexels.com/photos/5095283/pexels-photo-5095283.jpeg",
+        "description": "Craftsman focusing on restoration work"
+      },
+      "craftsman_working_2": {
+        "url": "https://images.pexels.com/photos/15861553/pexels-photo-15861553.jpeg",
+        "description": "Close-up of a man cutting a kitchen cabinet"
+      }
+    }
+  },
+  "accessibility_and_testing": {
+    "contrast": "Ensure all silver text on navy background meets WCAG AA 4.5:1 ratio.",
+    "testing_attributes": "All interactive elements MUST include a data-testid attribute in kebab-case (e.g., data-testid='login-submit-button', data-testid='add-to-cart-ikel-1')."
+  },
+  "instructions_to_main_agent": [
+    "You are building a responsive web app that functions and looks like a native mobile app. Use a max-w-md container centered on the screen to simulate the mobile view on desktop, or simply build mobile-first responsive design.",
+    "Strictly adhere to the Navy Blue and Silver color palette.",
+    "Implement the bottom tab navigation fixed to the bottom of the screen.",
+    "Ensure all UI labels and text are in Azerbaijani as specified (e.g., Ustalar, Mağaza, Səbət, Sifarişlər, Profil).",
+    "Pin the 'İKEL MT' brand to the top of catalog and home search sections.",
+    "Build Shadcn components with the specified border radii (rounded-2xl for cards) and custom colors.",
+    "Use Phosphor Icons or Lucide React for consistent line-art iconography matching the premium B2B feel.",
+    "Do not use placeholder image services. ONLY use the provided URLs in the media section.",
+    "Ensure the shopping cart visually splits items by Vendor (Mağaza) to satisfy the multi-vendor requirement.",
+    "Add data-testid attributes to all interactive elements to pass testing rules."
+  ]
+}
