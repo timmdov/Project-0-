@@ -1,16 +1,24 @@
-import { Text, View, StyleSheet, Image } from "react-native";
-
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+import React, { useEffect } from "react";
+import { View, ActivityIndicator, Image, StyleSheet } from "react-native";
+import { useRouter } from "expo-router";
+import { useAuth } from "../src/AuthContext";
+import { colors, LOGO_URL } from "../src/theme";
 
 export default function Index() {
-  console.log(EXPO_PUBLIC_BACKEND_URL, "EXPO_PUBLIC_BACKEND_URL");
+  const { user, loading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!loading) {
+      if (user) router.replace("/(tabs)/home");
+      else router.replace("/(auth)/login");
+    }
+  }, [user, loading]);
 
   return (
-    <View style={styles.container}>
-      <Image
-        source={require("../assets/images/app-image.png")}
-        style={styles.image}
-      />
+    <View style={styles.container} testID="splash-screen">
+      <Image source={{ uri: LOGO_URL }} style={styles.logo} />
+      <ActivityIndicator color={colors.silver} style={{ marginTop: 32 }} />
     </View>
   );
 }
@@ -18,13 +26,9 @@ export default function Index() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#0c0c0c",
+    backgroundColor: colors.primaryDark,
     alignItems: "center",
     justifyContent: "center",
   },
-  image: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
-  },
+  logo: { width: 220, height: 220, resizeMode: "contain" },
 });

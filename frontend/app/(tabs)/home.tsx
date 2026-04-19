@@ -1,0 +1,295 @@
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  ImageBackground,
+  TextInput,
+  ActivityIndicator,
+  RefreshControl,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, spacing, HERO_BG, AZN } from "../../src/theme";
+import { api } from "../../src/api";
+import { useAuth } from "../../src/AuthContext";
+import { useCart } from "../../src/CartContext";
+
+type Product = {
+  id: string; name: string; brand: string; category: string;
+  unit_price: number; box_price?: number; image?: string;
+  vendor_id: string; vendor_name: string; stock: number; pinned: boolean;
+};
+
+type Master = {
+  id: string; name: string; city?: string; avatar?: string;
+  rating?: number; reviews_count?: number; specialties?: string[]; verified?: boolean;
+};
+
+export default function Home() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { add } = useCart();
+  const [search, setSearch] = useState("");
+  const [ikelProducts, setIkel] = useState<Product[]>([]);
+  const [masters, setMasters] = useState<Master[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [p, m] = await Promise.all([
+        api<Product[]>("/products", { params: { brand: "İKEL MT", limit: 6 } }),
+        api<Master[]>("/masters"),
+      ]);
+      setIkel(p);
+      setMasters(m.slice(0, 6));
+    } catch (e) {
+      console.log(e);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    load();
+  };
+
+  const submitSearch = () => {
+    router.push({ pathname: "/(tabs)/catalog", params: search ? { search } : {} });
+  };
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top"]}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+      >
+        {/* Hero */}
+        <ImageBackground source={{ uri: HERO_BG }} style={styles.hero} imageStyle={{ opacity: 0.7 }}>
+          <View style={styles.heroOverlay} />
+          <View style={styles.heroContent}>
+            <Text style={styles.heroHi}>Salam, {user?.name?.split(" ")[0]}</Text>
+            <Text style={styles.heroTitle}>Mebel aksesuarı və{"\n"}usta tap — bir platformada</Text>
+            <View style={styles.searchBox} testID="home-search-box">
+              <Ionicons name="search" size={18} color={colors.textMuted} />
+              <TextInput
+                testID="home-search-input"
+                value={search}
+                onChangeText={setSearch}
+                onSubmitEditing={submitSearch}
+                placeholder="Menteşə, dəstək, usta axtar..."
+                placeholderTextColor={colors.textLight}
+                style={styles.searchInput}
+                returnKeyType="search"
+              />
+            </View>
+          </View>
+        </ImageBackground>
+
+        {/* Quick actions */}
+        <View style={styles.quickRow}>
+          <TouchableOpacity
+            testID="quick-hardware"
+            style={styles.quickCard}
+            onPress={() => router.push("/(tabs)/catalog")}
+          >
+            <Ionicons name="construct-outline" size={28} color={colors.primary} />
+            <Text style={styles.quickLabel}>Mebel aksesuarları</Text>
+            <Text style={styles.quickDesc}>Menteşə, dəstək, LED</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="quick-masters"
+            style={styles.quickCard}
+            onPress={() => router.push("/(tabs)/masters")}
+          >
+            <Ionicons name="hammer-outline" size={28} color={colors.primary} />
+            <Text style={styles.quickLabel}>Usta tut</Text>
+            <Text style={styles.quickDesc}>Mətbəx, qarderob, ofis</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* İKEL MT Pinned brand */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={styles.pinBadge}>
+                <Ionicons name="star" size={12} color="#fff" />
+                <Text style={styles.pinBadgeText}>ÖNƏ ÇIXAN</Text>
+              </View>
+              <Text style={styles.sectionTitle}>İKEL MT</Text>
+            </View>
+            <TouchableOpacity onPress={() => router.push({ pathname: "/(tabs)/catalog", params: { brand: "İKEL MT" } })}>
+              <Text style={styles.seeAll}>Hamısı →</Text>
+            </TouchableOpacity>
+          </View>
+
+          {loading ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md, gap: 12 }}>
+              {ikelProducts.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  testID={`ikel-product-${p.id}`}
+                  style={styles.prodCard}
+                  onPress={() => router.push(`/product/${p.id}`)}
+                >
+                  {p.image ? <Image source={{ uri: p.image }} style={styles.prodImg} /> : <View style={styles.prodImg} />}
+                  <Text style={styles.prodBrand}>{p.brand}</Text>
+                  <Text style={styles.prodName} numberOfLines={2}>{p.name}</Text>
+                  <Text style={styles.prodPrice}>{AZN(p.unit_price)}</Text>
+                  <TouchableOpacity
+                    testID={`add-cart-${p.id}`}
+                    style={styles.addBtn}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      add({
+                        product_id: p.id, name: p.name, brand: p.brand,
+                        vendor_id: p.vendor_id, vendor_name: p.vendor_name,
+                        image: p.image, unit_price: p.unit_price,
+                      });
+                    }}
+                  >
+                    <Ionicons name="add" size={16} color="#fff" />
+                    <Text style={styles.addBtnText}>Səbətə at</Text>
+                  </TouchableOpacity>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+
+        {/* Top masters */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Top Ustalar</Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/masters")}>
+              <Text style={styles.seeAll}>Hamısı →</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md, gap: 12 }}>
+            {masters.map((m) => (
+              <TouchableOpacity
+                key={m.id}
+                testID={`master-card-${m.id}`}
+                style={styles.masterMiniCard}
+                onPress={() => router.push(`/master/${m.id}`)}
+              >
+                {m.avatar ? <Image source={{ uri: m.avatar }} style={styles.masterAvatar} /> : <View style={styles.masterAvatar} />}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 }}>
+                  <Text style={styles.masterName} numberOfLines={1}>{m.name}</Text>
+                  {m.verified ? <Ionicons name="checkmark-circle" size={14} color={colors.success} /> : null}
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 }}>
+                  <Ionicons name="star" size={12} color={colors.gold} />
+                  <Text style={styles.masterRate}>{(m.rating ?? 0).toFixed(1)}</Text>
+                  <Text style={styles.masterCity}>· {m.city}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  hero: { height: 240, justifyContent: "flex-end" },
+  heroOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(10,25,47,0.75)" },
+  heroContent: { padding: spacing.lg, paddingBottom: spacing.xl },
+  heroHi: { color: colors.silverLight, fontSize: 13, marginBottom: 4 },
+  heroTitle: { color: "#fff", fontSize: 22, fontWeight: "800", lineHeight: 28 },
+  searchBox: {
+    marginTop: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#fff",
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    height: 48,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.text },
+  quickRow: { flexDirection: "row", gap: 12, padding: spacing.md, marginTop: -20 },
+  quickCard: {
+    flex: 1,
+    backgroundColor: "#fff",
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    shadowColor: "#0A192F",
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  quickLabel: { fontWeight: "800", color: colors.primaryDark, marginTop: 8 },
+  quickDesc: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  section: { marginTop: spacing.lg },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    marginBottom: 10,
+  },
+  sectionTitle: { fontSize: 18, fontWeight: "800", color: colors.primaryDark },
+  seeAll: { color: colors.primary, fontWeight: "700", fontSize: 13 },
+  pinBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    gap: 3,
+  },
+  pinBadgeText: { color: "#fff", fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
+  prodCard: {
+    width: 160,
+    backgroundColor: "#fff",
+    borderRadius: radius.lg,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  prodImg: { width: "100%", height: 90, borderRadius: radius.sm, backgroundColor: "#E2E8F0" },
+  prodBrand: { fontSize: 10, fontWeight: "700", color: colors.textMuted, marginTop: 8, letterSpacing: 0.5 },
+  prodName: { fontSize: 13, fontWeight: "700", color: colors.primaryDark, marginTop: 2, minHeight: 34 },
+  prodPrice: { fontSize: 15, fontWeight: "800", color: colors.primary, marginTop: 4 },
+  addBtn: {
+    marginTop: 8,
+    backgroundColor: colors.primary,
+    borderRadius: radius.sm,
+    paddingVertical: 7,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 3,
+  },
+  addBtnText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  masterMiniCard: {
+    width: 130,
+    backgroundColor: "#fff",
+    borderRadius: radius.lg,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  masterAvatar: { width: "100%", height: 100, borderRadius: radius.md, backgroundColor: colors.border },
+  masterName: { fontWeight: "700", color: colors.primaryDark, fontSize: 13, flex: 1 },
+  masterRate: { fontSize: 11, fontWeight: "700", color: colors.text },
+  masterCity: { fontSize: 11, color: colors.textMuted },
+});

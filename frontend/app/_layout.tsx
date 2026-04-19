@@ -1,0 +1,30 @@
+import React from "react";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { AuthProvider } from "../src/AuthContext";
+import { CartProvider } from "../src/CartContext";
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AuthProvider>
+        <CartProvider>
+          <StatusBar style="light" />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="product/[id]" options={{ presentation: "card" }} />
+            <Stack.Screen name="master/[id]" options={{ presentation: "card" }} />
+            <Stack.Screen name="checkout" />
+            <Stack.Screen name="orders" />
+            <Stack.Screen name="vendor-products" />
+            <Stack.Screen name="master-portfolio" />
+            <Stack.Screen name="quotes" />
+          </Stack>
+        </CartProvider>
+      </AuthProvider>
+    </SafeAreaProvider>
+  );
+}
