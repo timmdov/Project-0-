@@ -28,6 +28,7 @@ const KEY = "mu_cart";
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -37,12 +38,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
           setItems(JSON.parse(raw));
         } catch {}
       }
+      setHydrated(true);
     })();
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     AsyncStorage.setItem(KEY, JSON.stringify(items)).catch(() => {});
-  }, [items]);
+  }, [items, hydrated]);
 
   const add: CartCtx["add"] = (item, qty = 1) => {
     setItems((prev) => {
