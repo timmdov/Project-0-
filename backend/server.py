@@ -861,13 +861,17 @@ async def update_cutting_status(order_id: str, status: CuttingStatus, user: dict
 
 
 # ---------- Stage 4: Tender / Job Board ----------
-ProjectStatus = Literal["open", "accepted", "completed", "cancelled"]
+ProjectStatus = Literal["open", "accepted", "in_progress", "completed", "cancelled"]
 
 
 class ProjectCreate(BaseModel):
     title: str
     description: str
     budget: Optional[float] = None
+    budget_min: Optional[float] = None
+    budget_max: Optional[float] = None
+    deadline_days: Optional[int] = None
+    city: Optional[str] = None
     reference_images: List[str] = []
     preferred_city: Optional[str] = None
 
@@ -875,11 +879,20 @@ class ProjectCreate(BaseModel):
 class ProposalCreate(BaseModel):
     price: float = Field(ge=0)
     timeline_days: int = Field(ge=1)
-    message: str
+    message: Optional[str] = None
+    note: Optional[str] = None
+
+    def get_message(self) -> str:
+        return (self.message or self.note or "").strip()
 
 
 @api_router.post("/projects")
 async def create_project(body: ProjectCreate, user: dict = Depends(require_role("customer"))):
+    budget_min = body.budget_min
+    budget_max = body.budget_max
+    budget = body.budget
+    if budget is None and (budget_min is not None or budget_max is not None):
+        budget = budget_max or budget_min
     doc = {
         "id": str(uuid.uuid4()),
         "customer_id": user["id"],
@@ -887,9 +900,13 @@ async def create_project(body: ProjectCreate, user: dict = Depends(require_role(
         "customer_avatar": user.get("avatar"),
         "title": body.title,
         "description": body.description,
-        "budget": body.budget,
+        "budget": budget,
+        "budget_min": budget_min,
+        "budget_max": budget_max,
+        "deadline_days": body.deadline_days,
+        "city": body.city or body.preferred_city or user.get("city"),
         "reference_images": body.reference_images,
-        "preferred_city": body.preferred_city or user.get("city"),
+        "preferred_city": body.preferred_city or body.city or user.get("city"),
         "status": "open",
         "accepted_proposal_id": None,
         "proposals_count": 0,
@@ -901,19 +918,28 @@ async def create_project(body: ProjectCreate, user: dict = Depends(require_role(
 
 
 @api_router.get("/projects")
-async def list_projects(user: dict = Depends(get_current_user), mine: bool = False):
-    if mine or user["role"] == "customer":
+async def list_projects(
+    user: Optional[dict] = Depends(optional_user),
+    mine: bool = False,
+    status: Optional[str] = None,
+):
+    if mine and user:
         q: dict = {"customer_id": user["id"]}
-    elif user["role"] in ("designer", "master", "factory"):
-        q = {"status": "open"}
+    elif user and user["role"] == "customer" and not status:
+        q = {"customer_id": user["id"]}
+    elif user and user["role"] in ("designer", "master", "factory"):
+        q = {"status": status or "open"}
+    elif user and user["role"] == "admin":
+        q = {} if not status else {"status": status}
     else:
-        q = {}
+        # Unauthenticated or other — return open tenders (or filtered by status)
+        q = {"status": status or "open"}
     cursor = db.projects.find(q, {"_id": 0}).sort("created_at", -1)
     return [p async for p in cursor]
 
 
 @api_router.get("/projects/{project_id}")
-async def get_project(project_id: str, user: dict = Depends(get_current_user)):
+async def get_project(project_id: str, user: Optional[dict] = Depends(optional_user)):
     p = await db.projects.find_one({"id": project_id}, {"_id": 0})
     if not p:
         raise HTTPException(status_code=404, detail="Layihə tapılmadı")
@@ -929,6 +955,7 @@ async def create_proposal(project_id: str, body: ProposalCreate, user: dict = De
         raise HTTPException(status_code=400, detail="Layihə artıq qapalıdır")
     if await db.proposals.find_one({"project_id": project_id, "designer_id": user["id"]}):
         raise HTTPException(status_code=400, detail="Bu layihəyə artıq təklif göndərmisiniz")
+    message = body.get_message()
     doc = {
         "id": str(uuid.uuid4()),
         "project_id": project_id,
@@ -938,7 +965,8 @@ async def create_proposal(project_id: str, body: ProposalCreate, user: dict = De
         "designer_role": user["role"],
         "price": body.price,
         "timeline_days": body.timeline_days,
-        "message": body.message,
+        "message": message,
+        "note": message,
         "status": "pending",
         "created_at": datetime.now(timezone.utc),
     }

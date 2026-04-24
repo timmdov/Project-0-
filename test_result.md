@@ -137,9 +137,9 @@ backend:
 
   - task: "Projects / Tender (Job Board) — create, list, proposals, accept"
     implemented: true
-    working: false
+    working: true
     file: "/app/backend/server.py"
-    stuck_count: 2
+    stuck_count: 0
     priority: "high"
     needs_retesting: false
     status_history:
@@ -163,6 +163,20 @@ backend:
           2) POST /api/projects/{id}/proposals with body `{price, timeline_days, note: "..."}` returns 422. ProposalCreate still requires `message` and has no `note` alias. Either rename, add `note: Optional[str]` + fallback, or use Pydantic Field(alias="note").
 
           Backend is otherwise healthy and the core flow works; these are two small schema fixes.
+      - working: true
+        agent: "testing"
+        comment: |
+          Round 3 — all 24/24 Projects checks pass against https://mebel-marketplace-1.preview.emergentagent.com/api (see /app/projects_retest.py).
+          ✅ GET /api/projects with NO Authorization header → 200, returns a list containing only status="open" projects. Verified by creating a new open project and confirming it appears in the unauth listing (size 4).
+          ✅ POST /api/projects with {title, description, budget_min:1500, budget_max:2500, deadline_days:21, city:"Bakı"} → 200 and all four fields persist verbatim on the returned document (budget_min=1500.0, budget_max=2500.0, deadline_days=21, city="Bakı", status="open").
+          ✅ POST /api/projects/{id}/proposals accepts all three body shapes:
+             - {price, timeline_days, note: "..."} → 200, stored as message+note
+             - {price, timeline_days, message: "..."} → 200
+             - {price, timeline_days} without either → 200 (empty message)
+          ✅ Customer GET /api/projects/{id}/proposals returns all 3 proposals.
+          ✅ Accept first proposal → project.status="in_progress", accepted_proposal_id set, accepted proposal.status="accepted", other two cascade to "rejected".
+          ✅ Role guards: master cannot POST /api/projects (403), customer cannot POST proposal (403).
+          Projects task group is now fully green per review-request contract.
 
   - task: "Escrow QR release flow"
     implemented: true
@@ -264,8 +278,7 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus:
-    - "Projects / Tender (Job Board) — create, list, proposals, accept"
+  current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -376,3 +389,14 @@ agent_communication:
       All other auth, role, and permission checks work. Backend is healthy (no 500s).
       These are mostly schema/contract fixes and one real escrow bug — no deep library issues;
       no websearch needed.
+
+  - agent: "testing"
+    message: |
+      Round 3 — Projects task group re-verified and now fully green.
+      Ran /app/projects_retest.py against https://mebel-marketplace-1.preview.emergentagent.com/api: 24/24 checks pass.
+      GET /api/projects without Authorization header returns 200 with open-only list (optional_user wired correctly).
+      POST /api/projects persists budget_min, budget_max, deadline_days, city verbatim; status=open.
+      POST /api/projects/{id}/proposals accepts {note}, {message}, or neither; get_message() helper works.
+      Accept flow: project.status becomes "in_progress"; accepted proposal -> "accepted"; others cascade to "rejected".
+      Role guards unchanged (master 403 on create, customer 403 on propose).
+      Projects task flipped to working:true, stuck_count reset, needs_retesting:false. current_focus cleared — no backend items remain.
