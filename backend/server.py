@@ -676,6 +676,386 @@ async def update_my_profile(body: DirectoryProfileUpdate, user: dict = Depends(g
     return u
 
 
+# ---------- Stage 2: Cutting Orders ----------
+CuttingStatus = Literal["pending", "at_sex", "ready", "delivered"]
+
+
+class CuttingPiece(BaseModel):
+    name: str = "Parça"
+    length_mm: int = Field(ge=1)
+    width_mm: int = Field(ge=1)
+    quantity: int = Field(default=1, ge=1)
+    edge_banding_sides: int = Field(default=0, ge=0, le=4)
+    holes: int = Field(default=0, ge=0)
+
+
+class CuttingOrderCreate(BaseModel):
+    sex_id: str
+    material: str
+    material_order_id: Optional[str] = None
+    pieces: List[CuttingPiece]
+    notes: Optional[str] = None
+
+
+def _compute_cutting(pieces: List[CuttingPiece], sex: dict) -> dict:
+    cp = sex.get("price_cutting_per_m") or 0.50
+    ep = sex.get("price_edge_banding_per_m") or 1.20
+    dp = sex.get("price_drilling_per_hole") or 0.10
+    cut_m = 0.0
+    eb_m = 0.0
+    holes = 0
+    for p in pieces:
+        perim_m = 2 * (p.length_mm + p.width_mm) / 1000.0
+        cut_m += perim_m * p.quantity
+        eb_m += perim_m * (p.edge_banding_sides / 4.0) * p.quantity
+        holes += p.holes * p.quantity
+    cut_cost = round(cut_m * cp, 2)
+    eb_cost = round(eb_m * ep, 2)
+    drill_cost = round(holes * dp, 2)
+    return {
+        "total_cutting_m": round(cut_m, 2),
+        "total_edge_banding_m": round(eb_m, 2),
+        "total_holes": holes,
+        "cutting_cost": cut_cost,
+        "edge_banding_cost": eb_cost,
+        "drilling_cost": drill_cost,
+        "total": round(cut_cost + eb_cost + drill_cost, 2),
+    }
+
+
+@api_router.post("/cutting-orders/estimate")
+async def estimate_cutting(body: CuttingOrderCreate, user: dict = Depends(get_current_user)):
+    sex = await db.users.find_one({"id": body.sex_id, "role": "sex"})
+    if not sex:
+        raise HTTPException(status_code=404, detail="Sex tapılmadı")
+    return _compute_cutting(body.pieces, sex)
+
+
+@api_router.post("/cutting-orders")
+async def create_cutting_order(body: CuttingOrderCreate, user: dict = Depends(require_role("master", "designer", "customer"))):
+    sex = await db.users.find_one({"id": body.sex_id, "role": "sex"})
+    if not sex:
+        raise HTTPException(status_code=404, detail="Sex tapılmadı")
+    calc = _compute_cutting(body.pieces, sex)
+    doc = {
+        "id": str(uuid.uuid4()),
+        "master_id": user["id"],
+        "master_name": user["name"],
+        "master_phone": user.get("phone"),
+        "sex_id": sex["id"],
+        "sex_name": sex["name"],
+        "material": body.material,
+        "material_order_id": body.material_order_id,
+        "pieces": [p.model_dump() for p in body.pieces],
+        **calc,
+        "status": "pending",
+        "notes": body.notes,
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.cutting_orders.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/cutting-orders")
+async def list_cutting_orders(user: dict = Depends(get_current_user)):
+    if user["role"] == "sex":
+        q = {"sex_id": user["id"]}
+    elif user["role"] == "admin":
+        q = {}
+    else:
+        q = {"master_id": user["id"]}
+    cursor = db.cutting_orders.find(q, {"_id": 0}).sort("created_at", -1)
+    return [c async for c in cursor]
+
+
+@api_router.patch("/cutting-orders/{order_id}/status")
+async def update_cutting_status(order_id: str, status: CuttingStatus, user: dict = Depends(get_current_user)):
+    c = await db.cutting_orders.find_one({"id": order_id})
+    if not c:
+        raise HTTPException(status_code=404, detail="Kəsim sifarişi tapılmadı")
+    allowed = (user["role"] == "sex" and c["sex_id"] == user["id"]) or \
+              (user["id"] == c["master_id"] and status == "delivered") or \
+              (user["role"] == "admin")
+    if not allowed:
+        raise HTTPException(status_code=403, detail="İcazə yoxdur")
+    await db.cutting_orders.update_one({"id": order_id}, {"$set": {"status": status}})
+    return {"ok": True, "status": status}
+
+
+# ---------- Stage 4: Tender / Job Board ----------
+ProjectStatus = Literal["open", "accepted", "completed", "cancelled"]
+
+
+class ProjectCreate(BaseModel):
+    title: str
+    description: str
+    budget: Optional[float] = None
+    reference_images: List[str] = []
+    preferred_city: Optional[str] = None
+
+
+class ProposalCreate(BaseModel):
+    price: float = Field(ge=0)
+    timeline_days: int = Field(ge=1)
+    message: str
+
+
+@api_router.post("/projects")
+async def create_project(body: ProjectCreate, user: dict = Depends(require_role("customer"))):
+    doc = {
+        "id": str(uuid.uuid4()),
+        "customer_id": user["id"],
+        "customer_name": user["name"],
+        "customer_avatar": user.get("avatar"),
+        "title": body.title,
+        "description": body.description,
+        "budget": body.budget,
+        "reference_images": body.reference_images,
+        "preferred_city": body.preferred_city or user.get("city"),
+        "status": "open",
+        "accepted_proposal_id": None,
+        "proposals_count": 0,
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.projects.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/projects")
+async def list_projects(user: dict = Depends(get_current_user), mine: bool = False):
+    if mine or user["role"] == "customer":
+        q: dict = {"customer_id": user["id"]}
+    elif user["role"] in ("designer", "master", "factory"):
+        q = {"status": "open"}
+    else:
+        q = {}
+    cursor = db.projects.find(q, {"_id": 0}).sort("created_at", -1)
+    return [p async for p in cursor]
+
+
+@api_router.get("/projects/{project_id}")
+async def get_project(project_id: str, user: dict = Depends(get_current_user)):
+    p = await db.projects.find_one({"id": project_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Layihə tapılmadı")
+    return p
+
+
+@api_router.post("/projects/{project_id}/proposals")
+async def create_proposal(project_id: str, body: ProposalCreate, user: dict = Depends(require_role("designer", "master", "factory"))):
+    proj = await db.projects.find_one({"id": project_id})
+    if not proj:
+        raise HTTPException(status_code=404, detail="Layihə tapılmadı")
+    if proj["status"] != "open":
+        raise HTTPException(status_code=400, detail="Layihə artıq qapalıdır")
+    if await db.proposals.find_one({"project_id": project_id, "designer_id": user["id"]}):
+        raise HTTPException(status_code=400, detail="Bu layihəyə artıq təklif göndərmisiniz")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "project_id": project_id,
+        "designer_id": user["id"],
+        "designer_name": user["name"],
+        "designer_avatar": user.get("avatar"),
+        "designer_role": user["role"],
+        "price": body.price,
+        "timeline_days": body.timeline_days,
+        "message": body.message,
+        "status": "pending",
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.proposals.insert_one(doc)
+    await db.projects.update_one({"id": project_id}, {"$inc": {"proposals_count": 1}})
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/projects/{project_id}/proposals")
+async def list_proposals(project_id: str, user: dict = Depends(get_current_user)):
+    proj = await db.projects.find_one({"id": project_id})
+    if not proj:
+        raise HTTPException(status_code=404, detail="Layihə tapılmadı")
+    q = {"project_id": project_id}
+    if user["role"] in ("designer", "master", "factory") and proj["customer_id"] != user["id"]:
+        q["designer_id"] = user["id"]
+    cursor = db.proposals.find(q, {"_id": 0}).sort([("price", 1)])
+    return [p async for p in cursor]
+
+
+@api_router.post("/projects/{project_id}/proposals/{proposal_id}/accept")
+async def accept_proposal(project_id: str, proposal_id: str, user: dict = Depends(require_role("customer"))):
+    proj = await db.projects.find_one({"id": project_id})
+    if not proj or proj["customer_id"] != user["id"]:
+        raise HTTPException(status_code=404, detail="Layihə tapılmadı")
+    prop = await db.proposals.find_one({"id": proposal_id, "project_id": project_id})
+    if not prop:
+        raise HTTPException(status_code=404, detail="Təklif tapılmadı")
+    await db.proposals.update_one({"id": proposal_id}, {"$set": {"status": "accepted"}})
+    await db.proposals.update_many(
+        {"project_id": project_id, "id": {"$ne": proposal_id}},
+        {"$set": {"status": "rejected"}},
+    )
+    await db.projects.update_one(
+        {"id": project_id},
+        {"$set": {"status": "accepted", "accepted_proposal_id": proposal_id}},
+    )
+    return {"ok": True}
+
+
+# ---------- Stage 5: Escrow Release + Delivery ----------
+class ReleaseBody(BaseModel):
+    code: str
+
+
+@api_router.post("/orders/{order_id}/release")
+async def release_order(order_id: str, body: ReleaseBody, user: dict = Depends(get_current_user)):
+    o = await db.orders.find_one({"id": order_id})
+    if not o:
+        raise HTTPException(status_code=404, detail="Sifariş tapılmadı")
+    if user["role"] != "admin" and o["customer_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="İcazə yoxdur")
+    if o.get("escrow_status") == "released":
+        return {"ok": True, "message": "Artıq sərbəst buraxılıb"}
+    if str(body.code).strip() != str(o.get("release_code", "")):
+        raise HTTPException(status_code=400, detail="Kod yanlışdır")
+    await db.orders.update_one(
+        {"id": order_id},
+        {"$set": {"escrow_status": "released", "status": "delivered"}},
+    )
+    return {"ok": True, "message": "Escrow sərbəst buraxıldı, sifariş çatdırıldı kimi qeyd olundu"}
+
+
+# Delivery quote (Bolt / Yango / Planet Group MOCK)
+CITY_DISTANCES = {
+    ("Bakı", "Bakı"): 8,
+    ("Bakı", "Sumqayıt"): 35,
+    ("Sumqayıt", "Bakı"): 35,
+    ("Bakı", "Gəncə"): 370,
+    ("Gəncə", "Bakı"): 370,
+    ("Sumqayıt", "Sumqayıt"): 5,
+    ("Gəncə", "Gəncə"): 7,
+}
+
+
+class DeliveryQuoteRequest(BaseModel):
+    from_city: str
+    to_city: str
+    items_total: float
+    vendor_id: Optional[str] = None
+    weight_kg: Optional[float] = 3.0
+
+
+@api_router.post("/delivery/quote")
+async def delivery_quote(body: DeliveryQuoteRequest):
+    dist = CITY_DISTANCES.get((body.from_city, body.to_city), 60)
+    # Mock Bolt: 2 AZN + 0.25 * km; motorbike max 8kg
+    bolt_price = round(2.0 + 0.25 * dist, 2)
+    # Mock Yango: 2.5 AZN + 0.22 * km (car/van)
+    yango_price = round(2.5 + 0.22 * dist, 2)
+    # Planet Group (heavy): 8 AZN + 0.18 * km
+    planet_price = round(8.0 + 0.18 * dist, 2)
+
+    # Vendor free-shipping threshold
+    free_threshold = None
+    free_applied = False
+    if body.vendor_id:
+        vendor = await db.users.find_one({"id": body.vendor_id}, {"free_shipping_threshold": 1, "_id": 0})
+        if vendor and vendor.get("free_shipping_threshold"):
+            free_threshold = float(vendor["free_shipping_threshold"])
+            if body.items_total >= free_threshold:
+                free_applied = True
+
+    def mk(provider: str, price: float, eta_min: int, vehicle: str):
+        final = 0.0 if free_applied else price
+        return {
+            "provider": provider,
+            "vehicle": vehicle,
+            "price": final,
+            "original_price": price,
+            "eta_min": eta_min,
+            "free_applied": free_applied,
+        }
+
+    eta_bolt = max(15, int(dist * 1.8))
+    eta_yango = max(20, int(dist * 2.0))
+    eta_planet = max(60, int(dist * 2.5))
+    return {
+        "distance_km": dist,
+        "free_threshold": free_threshold,
+        "free_applied": free_applied,
+        "amount_to_free": (free_threshold - body.items_total) if (free_threshold and not free_applied) else 0,
+        "options": [
+            mk("Bolt", bolt_price, eta_bolt, "motorcycle"),
+            mk("Yango", yango_price, eta_yango, "car"),
+            mk("Planet Group", planet_price, eta_planet, "truck"),
+        ],
+    }
+
+
+class FreeShippingUpdate(BaseModel):
+    free_shipping_threshold: Optional[float] = None
+
+
+@api_router.put("/me/free-shipping")
+async def set_free_shipping(body: FreeShippingUpdate, user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"free_shipping_threshold": body.free_shipping_threshold}},
+    )
+    return {"ok": True, "free_shipping_threshold": body.free_shipping_threshold}
+
+
+# ---------- AI Mebelist Assistant (Gemini) ----------
+AI_SYSTEM_PROMPT = (
+    "Sən 'Mebelist AI'-sən — Azərbaycanda Mebel Hub platformasının 24/7 assistanı. "
+    "Mebel aksesuarları (menteşə, dəstək, sürüşdürücü), MDF/laminat, ağac, İKEL MT brendi, "
+    "kəsim sexləri, ustalar və fabriklər haqqında məsləhət verirsən. "
+    "Qısa, konkret cavab ver. Həmişə Azərbaycan dilində cavablandır. "
+    "Nümunə: '2m qarderob üçün neçə soft-close menteşə lazımdır?' → '4 qapılı qarderob üçün qapı başına 3 menteşə (yuxarı, orta, aşağı) = 12 ədəd İKEL MT soft-close tövsiyə olunur.' "
+    "Əgər istifadəçinin sifariş/texniki problemi varsa, onu admin-ə yönləndir və 'support ticket' yarat."
+)
+
+
+class AIChatRequest(BaseModel):
+    session_id: str
+    message: str
+
+
+@api_router.post("/ai/chat")
+async def ai_chat(body: AIChatRequest, user: dict = Depends(get_current_user)):
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"AI kitabxanası əlçatmaz: {e}")
+    key = os.environ.get("EMERGENT_LLM_KEY")
+    if not key:
+        raise HTTPException(status_code=500, detail="EMERGENT_LLM_KEY tapılmadı")
+    chat = LlmChat(api_key=key, session_id=body.session_id, system_message=AI_SYSTEM_PROMPT).with_model("gemini", "gemini-3-flash-preview")
+    try:
+        reply = await chat.send_message(UserMessage(text=body.message))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI xətası: {e}")
+    reply_text = reply if isinstance(reply, str) else str(reply)
+    await db.ai_messages.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "session_id": body.session_id,
+        "message": body.message,
+        "reply": reply_text,
+        "created_at": datetime.now(timezone.utc),
+    })
+    return {"reply": reply_text, "session_id": body.session_id}
+
+
+@api_router.get("/ai/history/{session_id}")
+async def ai_history(session_id: str, user: dict = Depends(get_current_user)):
+    cursor = db.ai_messages.find(
+        {"user_id": user["id"], "session_id": session_id}, {"_id": 0}
+    ).sort("created_at", 1)
+    return [m async for m in cursor]
+
+
 # ---------- Root ----------
 @api_router.get("/")
 async def root():

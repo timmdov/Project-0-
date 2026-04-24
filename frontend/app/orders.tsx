@@ -70,6 +70,26 @@ export default function Orders() {
     }
   };
 
+  const promptRelease = (orderId: string) => {
+    Alert.prompt(
+      "Escrow sərbəst burax",
+      "Mağaza kuryerindən verilən 4 rəqəmli kodu daxil edin (demo üçün sifariş cədvəlindəki kod ilə eynidir):",
+      async (code) => {
+        if (!code) return;
+        try {
+          await api(`/orders/${orderId}/release`, { method: "POST", body: { code: code.trim() } });
+          Alert.alert("Uğurlu!", "Escrow sərbəst buraxıldı və usta/satıcıya göndərildi.");
+          load();
+        } catch (e: any) {
+          Alert.alert("Xəta", e.message);
+        }
+      },
+      "plain-text",
+      "",
+      "number-pad"
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
@@ -157,6 +177,32 @@ export default function Orders() {
                   </TouchableOpacity>
                 )}
               </View>
+
+              {/* Escrow / Release code — shown to customer */}
+              {user?.role === "customer" && item.release_code && item.escrow_status !== "released" && (
+                <View style={styles.releaseBox} testID={`release-box-${item.id}`}>
+                  <Text style={styles.releaseLabel}>🔐 ESCROW QORUNUR</Text>
+                  <Text style={styles.releaseDesc}>Malı qəbul edəndə kodu kuryerə deyin:</Text>
+                  <Text style={styles.releaseCode} testID={`release-code-${item.id}`}>{item.release_code}</Text>
+                  <TouchableOpacity
+                    testID={`release-btn-${item.id}`}
+                    style={styles.releaseBtn}
+                    onPress={() => promptRelease(item.id)}
+                  >
+                    <Text style={styles.releaseBtnText}>Çatdı — Escrow-u sərbəst burax</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {item.escrow_status === "released" && (
+                <View style={styles.releasedBadge}>
+                  <Text style={styles.releasedText}>✓ Escrow sərbəst buraxılıb</Text>
+                </View>
+              )}
+              {item.consolidation_id && (
+                <View style={{ marginTop: 6 }}>
+                  <Text style={{ fontSize: 11, color: colors.primary, fontWeight: "700" }}>🚚 Planet Group birləşdirilmiş çatdırılma</Text>
+                </View>
+              )}
             </View>
           )}
         />
@@ -209,4 +255,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   advBtnText: { color: "#fff", fontWeight: "700", fontSize: 12 },
+  releaseBox: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: "#FEF3C7", borderWidth: 1.5, borderColor: "#F59E0B" },
+  releaseLabel: { fontSize: 10, fontWeight: "900", color: "#92400E", letterSpacing: 1 },
+  releaseDesc: { fontSize: 12, color: "#78350F", marginTop: 4 },
+  releaseCode: { fontSize: 34, fontWeight: "900", color: "#92400E", letterSpacing: 8, textAlign: "center", marginVertical: 8, fontVariant: ["tabular-nums"] },
+  releaseBtn: { backgroundColor: "#92400E", paddingVertical: 10, borderRadius: 8, alignItems: "center" },
+  releaseBtnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  releasedBadge: { marginTop: 10, backgroundColor: colors.success + "22", padding: 8, borderRadius: 8, alignItems: "center" },
+  releasedText: { color: colors.success, fontWeight: "800", fontSize: 12 },
 });

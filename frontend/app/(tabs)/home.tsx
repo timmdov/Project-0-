@@ -126,6 +126,8 @@ export default function Home() {
             <Text style={{ color: colors.textLight, fontSize: 11 }}>Bütün sənaye</Text>
           </View>
           <View style={styles.hubGrid}>
+            <HubCard icon="construct-outline" label="Tender / Layihə" onPress={() => router.push("/projects")} testID="hub-tender" />
+            <HubCard icon="cut-outline" label="Kəsim sifarişi" onPress={() => router.push("/cutting-orders")} testID="hub-cutting" />
             <HubCard icon="cut-outline" label="Sex / CNC" onPress={() => router.push("/directory/sex")} testID="hub-sex" />
             <HubCard icon="business-outline" label="Fabriklər" onPress={() => router.push("/directory/factory")} testID="hub-factory" />
             <HubCard icon="storefront-outline" label="Satıcılar" onPress={() => router.push("/directory/supplier")} testID="hub-supplier" />
@@ -217,6 +219,15 @@ export default function Home() {
           </ScrollView>
         </View>
       </ScrollView>
+
+      {/* AI Mebelist floating button */}
+      <TouchableOpacity
+        testID="ai-fab"
+        style={styles.fab}
+        onPress={() => router.push("/ai-chat")}
+      >
+        <Text style={styles.fabText}>M</Text>
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -264,6 +275,23 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   hubLabel: { fontSize: 11, fontWeight: "800", color: colors.primaryDark, marginTop: 6, textAlign: "center" },
+  fab: {
+    position: "absolute",
+    right: 16,
+    bottom: 16,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.gold,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  fabText: { color: colors.primaryDark, fontWeight: "900", fontSize: 26 },
   section: { marginTop: spacing.lg },
   sectionHeader: {
     flexDirection: "row",
