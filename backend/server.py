@@ -282,6 +282,24 @@ def require_role(*roles: str):
     return _inner
 
 
+async def optional_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> Optional[dict]:
+    """Like get_current_user but returns None when no / bad token (for public endpoints)."""
+    if not creds or not creds.credentials:
+        return None
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            return None
+        user = await db.users.find_one({"id": payload["sub"]})
+        if not user:
+            return None
+        user.pop("_id", None)
+        user.pop("password_hash", None)
+        return user
+    except Exception:
+        return None
+
+
 # ---------- Routes: Auth ----------
 @api_router.post("/auth/register", response_model=AuthResponse)
 async def register(body: UserRegister):
@@ -514,6 +532,8 @@ async def checkout(body: CheckoutRequest, user: dict = Depends(require_role("cus
             "items": g["items"],
             "total": total,
             "status": "pending",
+            "escrow_status": "held",
+            "release_code": secrets.token_hex(3).upper(),
             "shipping_address": body.shipping_address,
             "shipping_city": body.shipping_city,
             "phone": body.phone,
@@ -677,49 +697,94 @@ async def update_my_profile(body: DirectoryProfileUpdate, user: dict = Depends(g
 
 
 # ---------- Stage 2: Cutting Orders ----------
-CuttingStatus = Literal["pending", "at_sex", "ready", "delivered"]
+CuttingStatus = Literal["pending", "accepted", "in_progress", "at_sex", "ready", "delivered", "cancelled"]
 
 
 class CuttingPiece(BaseModel):
     name: str = "Parça"
-    length_mm: int = Field(ge=1)
-    width_mm: int = Field(ge=1)
+    length_mm: int = Field(default=0, ge=0)
+    width_mm: int = Field(default=0, ge=0)
     quantity: int = Field(default=1, ge=1)
     edge_banding_sides: int = Field(default=0, ge=0, le=4)
+    edging_mm: Optional[int] = Field(default=None, ge=0)
     holes: int = Field(default=0, ge=0)
+
+    model_config = {"populate_by_name": True, "extra": "ignore"}
+
+    @classmethod
+    def _coerce(cls, d: dict) -> dict:
+        d = dict(d)
+        if "w_mm" in d and "length_mm" not in d:
+            d["length_mm"] = d.pop("w_mm")
+        if "h_mm" in d and "width_mm" not in d:
+            d["width_mm"] = d.pop("h_mm")
+        if "qty" in d and "quantity" not in d:
+            d["quantity"] = d.pop("qty")
+        return d
+
+    def __init__(self, **data):  # type: ignore[override]
+        super().__init__(**CuttingPiece._coerce(data))
 
 
 class CuttingOrderCreate(BaseModel):
     sex_id: str
-    material: str
+    supplier_id: Optional[str] = None
+    material: Optional[str] = "MDF 18mm"
     material_order_id: Optional[str] = None
-    pieces: List[CuttingPiece]
+    pieces: Optional[List[CuttingPiece]] = None
+    panels: Optional[List[CuttingPiece]] = None
     notes: Optional[str] = None
 
+    def get_pieces(self) -> List[CuttingPiece]:
+        return self.pieces or self.panels or []
 
-def _compute_cutting(pieces: List[CuttingPiece], sex: dict) -> dict:
+
+def _compute_cutting(pieces: List[CuttingPiece], sex: dict, supplier: Optional[dict] = None) -> dict:
     cp = sex.get("price_cutting_per_m") or 0.50
     ep = sex.get("price_edge_banding_per_m") or 1.20
     dp = sex.get("price_drilling_per_hole") or 0.10
     cut_m = 0.0
     eb_m = 0.0
+    area_m2 = 0.0
     holes = 0
     for p in pieces:
         perim_m = 2 * (p.length_mm + p.width_mm) / 1000.0
         cut_m += perim_m * p.quantity
-        eb_m += perim_m * (p.edge_banding_sides / 4.0) * p.quantity
+        if p.edging_mm:
+            eb_m += (p.edging_mm / 1000.0) * p.quantity
+        else:
+            eb_m += perim_m * (p.edge_banding_sides / 4.0) * p.quantity
+        area_m2 += (p.length_mm * p.width_mm / 1_000_000.0) * p.quantity
         holes += p.holes * p.quantity
     cut_cost = round(cut_m * cp, 2)
     eb_cost = round(eb_m * ep, 2)
     drill_cost = round(holes * dp, 2)
+
+    # MDF cost via supplier (default 35 AZN / m² for 18mm laminate)
+    mdf_per_m2 = 35.0
+    if supplier:
+        mdf_per_m2 = float(
+            supplier.get("mdf_price_per_m2")
+            or supplier.get("price_per_m2")
+            or 35.0
+        )
+    mdf_cost = round(area_m2 * mdf_per_m2, 2)
+    total = round(cut_cost + eb_cost + drill_cost + mdf_cost, 2)
+
     return {
         "total_cutting_m": round(cut_m, 2),
         "total_edge_banding_m": round(eb_m, 2),
+        "total_area_m2": round(area_m2, 2),
         "total_holes": holes,
         "cutting_cost": cut_cost,
         "edge_banding_cost": eb_cost,
         "drilling_cost": drill_cost,
-        "total": round(cut_cost + eb_cost + drill_cost, 2),
+        # Spec aliases (Azerbaijani-friendly)
+        "kesim_cost": cut_cost,
+        "edging_cost": eb_cost,
+        "mdf_cost": mdf_cost,
+        "mdf_per_m2": mdf_per_m2,
+        "total": total,
     }
 
 
@@ -728,7 +793,10 @@ async def estimate_cutting(body: CuttingOrderCreate, user: dict = Depends(get_cu
     sex = await db.users.find_one({"id": body.sex_id, "role": "sex"})
     if not sex:
         raise HTTPException(status_code=404, detail="Sex tapılmadı")
-    return _compute_cutting(body.pieces, sex)
+    supplier = None
+    if body.supplier_id:
+        supplier = await db.users.find_one({"id": body.supplier_id, "role": {"$in": ["supplier", "vendor"]}})
+    return _compute_cutting(body.get_pieces(), sex, supplier)
 
 
 @api_router.post("/cutting-orders")
@@ -736,7 +804,13 @@ async def create_cutting_order(body: CuttingOrderCreate, user: dict = Depends(re
     sex = await db.users.find_one({"id": body.sex_id, "role": "sex"})
     if not sex:
         raise HTTPException(status_code=404, detail="Sex tapılmadı")
-    calc = _compute_cutting(body.pieces, sex)
+    supplier = None
+    if body.supplier_id:
+        supplier = await db.users.find_one({"id": body.supplier_id, "role": {"$in": ["supplier", "vendor"]}})
+    pieces = body.get_pieces()
+    if not pieces:
+        raise HTTPException(status_code=400, detail="Ən azı bir parça/panel tələb olunur")
+    calc = _compute_cutting(pieces, sex, supplier)
     doc = {
         "id": str(uuid.uuid4()),
         "master_id": user["id"],
@@ -744,11 +818,14 @@ async def create_cutting_order(body: CuttingOrderCreate, user: dict = Depends(re
         "master_phone": user.get("phone"),
         "sex_id": sex["id"],
         "sex_name": sex["name"],
-        "material": body.material,
+        "supplier_id": supplier["id"] if supplier else None,
+        "supplier_name": supplier["name"] if supplier else None,
+        "material": body.material or "MDF 18mm",
         "material_order_id": body.material_order_id,
-        "pieces": [p.model_dump() for p in body.pieces],
+        "pieces": [p.model_dump() for p in pieces],
         **calc,
         "status": "pending",
+        "release_code": secrets.token_hex(3).upper(),
         "notes": body.notes,
         "created_at": datetime.now(timezone.utc),
     }
@@ -898,7 +975,7 @@ async def accept_proposal(project_id: str, proposal_id: str, user: dict = Depend
     )
     await db.projects.update_one(
         {"id": project_id},
-        {"$set": {"status": "accepted", "accepted_proposal_id": proposal_id}},
+        {"$set": {"status": "in_progress", "accepted_proposal_id": proposal_id}},
     )
     return {"ok": True}
 
@@ -941,7 +1018,7 @@ CITY_DISTANCES = {
 class DeliveryQuoteRequest(BaseModel):
     from_city: str
     to_city: str
-    items_total: float
+    items_total: float = 0.0
     vendor_id: Optional[str] = None
     weight_kg: Optional[float] = 3.0
 
@@ -995,15 +1072,22 @@ async def delivery_quote(body: DeliveryQuoteRequest):
 
 class FreeShippingUpdate(BaseModel):
     free_shipping_threshold: Optional[float] = None
+    threshold: Optional[float] = None  # alias accepted from clients
+
+    def value(self) -> Optional[float]:
+        if self.free_shipping_threshold is not None:
+            return self.free_shipping_threshold
+        return self.threshold
 
 
 @api_router.put("/me/free-shipping")
 async def set_free_shipping(body: FreeShippingUpdate, user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    val = body.value()
     await db.users.update_one(
         {"id": user["id"]},
-        {"$set": {"free_shipping_threshold": body.free_shipping_threshold}},
+        {"$set": {"free_shipping_threshold": val}},
     )
-    return {"ok": True, "free_shipping_threshold": body.free_shipping_threshold}
+    return {"ok": True, "free_shipping_threshold": val}
 
 
 # ---------- AI Mebelist Assistant (Gemini) ----------
