@@ -12,6 +12,7 @@ from typing import List, Optional, Literal
 
 import bcrypt
 import jwt
+import secrets
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.middleware.cors import CORSMiddleware
@@ -197,6 +198,7 @@ class CheckoutRequest(BaseModel):
     shipping_city: str
     phone: str
     notes: Optional[str] = None
+    consolidated_delivery: bool = False  # Planet Group consolidation
 
 
 class OrderItem(BaseModel):
@@ -212,6 +214,7 @@ class OrderItem(BaseModel):
 class Order(BaseModel):
     id: str
     master_order_id: str
+    consolidation_id: Optional[str] = None
     customer_id: str
     customer_name: str
     vendor_id: str
@@ -219,6 +222,8 @@ class Order(BaseModel):
     items: List[OrderItem]
     total: float
     status: OrderStatus
+    escrow_status: Literal["held", "released", "refunded"] = "held"
+    release_code: str = ""
     shipping_address: str
     shipping_city: str
     phone: str
@@ -702,6 +707,10 @@ async def seed_demo():
     await db.products.create_index("id", unique=True)
     await db.orders.create_index("id", unique=True)
     await db.quotes.create_index("id", unique=True)
+    await db.cutting_orders.create_index("id", unique=True)
+    await db.projects.create_index("id", unique=True)
+    await db.proposals.create_index("id", unique=True)
+    await db.proposals.create_index([("project_id", 1), ("designer_id", 1)])
 
     # --- Migration: legacy "vendor" role → "supplier" with default supplier_type ---
     await db.users.update_many(
