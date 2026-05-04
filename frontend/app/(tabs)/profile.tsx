@@ -216,7 +216,32 @@ export default function Profile() {
         </View>
 
         <View style={styles.section}>
-          <TouchableOpacity testID="logout-btn" style={styles.logoutBtn} onPress={onLogout}>
+          <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Mobilio</Text>
+          <MenuItem
+            testID="loyalty-link"
+            icon="ribbon-outline"
+            label="Mobilio Xalları"
+            desc="Sadiq Usta proqramı + referal"
+            onPress={() => router.push("/loyalty")}
+          />
+          <MenuItem
+            testID="notifications-link"
+            icon="notifications-outline"
+            label="Bildirişlər"
+            desc="Tender, çatdırılma, xatırlatmalar"
+            onPress={() => router.push("/notifications")}
+          />
+          <MenuItem
+            testID="help-link"
+            icon="help-circle-outline"
+            label="Mobilio Bələdçisi"
+            desc="Yardım, FAQ, 24/7 dəstək"
+            onPress={() => router.push("/help")}
+          />
+        </View>
+
+        <TouchableOpacity testID="logout-btn" style={styles.logoutBtn} onPress={onLogout}>
             <Ionicons name="log-out-outline" size={20} color={colors.error} />
             <Text style={styles.logoutText}>Çıxış</Text>
           </TouchableOpacity>

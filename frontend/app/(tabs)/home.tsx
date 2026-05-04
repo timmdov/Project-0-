@@ -89,7 +89,13 @@ export default function Home() {
         <ImageBackground source={{ uri: HERO_BG }} style={styles.hero} imageStyle={{ opacity: 0.7 }}>
           <View style={styles.heroOverlay} />
           <View style={styles.heroContent}>
-            <Text style={styles.heroHi}>Salam, {user?.name?.split(" ")[0]}</Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <Text style={styles.heroHi}>Salam, {user?.name?.split(" ")[0]}</Text>
+              <TouchableOpacity testID="bell-btn" onPress={() => router.push("/notifications")} style={styles.bellWrap}>
+                <Ionicons name="notifications-outline" size={20} color="#fff" />
+                <View style={styles.bellDot} />
+              </TouchableOpacity>
+            </View>
             <Text style={styles.heroTitle}>Mobilio · Mebel sənayesi{"\n"}rəqəmsal hub</Text>
             <View style={styles.searchBox} testID="home-search-box">
               <Ionicons name="search" size={18} color={colors.textMuted} />
@@ -360,6 +366,8 @@ const styles = StyleSheet.create({
   heroContent: { padding: spacing.lg, paddingBottom: spacing.xl },
   heroHi: { color: colors.silverLight, fontSize: 13, marginBottom: 4 },
   heroTitle: { color: "#fff", fontSize: 22, fontWeight: "800", lineHeight: 28 },
+  bellWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.25)" },
+  bellDot: { position: "absolute", top: 7, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: "#EF4444", borderWidth: 1, borderColor: "#fff" },
   searchBox: {
     marginTop: spacing.md,
     flexDirection: "row",

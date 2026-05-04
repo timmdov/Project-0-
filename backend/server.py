@@ -1649,6 +1649,107 @@ async def get_blum_template(template_id: str):
     raise HTTPException(status_code=404, detail="Şablon tapılmadı")
 
 
+# ---------- Mobilio Xalları (Loyalty) + Referral ----------
+@api_router.get("/loyalty/me")
+async def loyalty_me(user: dict = Depends(get_current_user)):
+    """Mock loyalty: points + referral code."""
+    base = abs(hash(user["id"])) % 500
+    code = ("MB-" + user["id"][:6]).upper()
+    return {
+        "points": base + 240,
+        "tier": "Sadiq Usta" if user.get("role") == "master" else "Müştəri",
+        "referral_code": code,
+        "referral_bonus_azn": 20,
+        "next_tier_at": 1000,
+        "perks": [
+            "Hər sifarişdə 1% xal",
+            "Dostunu dəvət et — hər ikinizə 20 AZN balans",
+            "100 xala: ödənişsiz çatdırılma kuponu",
+            "1000 xala: VIP Usta statusu",
+        ],
+    }
+
+
+# ---------- Notifications (mock feed) ----------
+@api_router.get("/notifications")
+async def notifications_feed(user: dict = Depends(get_current_user)):
+    role = user.get("role")
+    items: List[dict] = []
+
+    def add(kind: str, icon: str, title: str, body: str, ago: str, color: str):
+        items.append({
+            "id": f"n-{len(items)+1}",
+            "kind": kind, "icon": icon, "title": title, "body": body, "ago": ago, "color": color,
+        })
+
+    if role in ("master", "designer", "factory"):
+        add("tender", "briefcase", "Yeni layihə uyğunluğu",
+            "Profilinizə uyğun yeni mətbəx mebeli layihəsi var. İndi müraciət edin!",
+            "5 dəq əvvəl", "#7C3AED")
+        add("tender", "trophy", "Təbrik edirik!",
+            "Göndərdiyiniz təklif müştəri tərəfindən bəyənildi.",
+            "2 saat əvvəl", "#10B981")
+        add("logistics", "rocket", "Aksesuarlar yola düşdü",
+            "Sifariş etdiyiniz Blum aksesuarları anbardan çıxdı və yola düşdü.",
+            "Dünən", "#0EA5E9")
+        add("reminder", "alarm", "Layihə tamamlanma xatırlatması",
+            "Layihənin təhvil tarixinə 2 gün qaldı. Texniki hesabatı yeniləməyi unutmayın.",
+            "Dünən", "#F59E0B")
+    elif role == "customer":
+        add("logistics", "rocket", "Sifarişiniz yoldadır",
+            "Sifariş etdiyiniz kiçik detallar Wolt kuryeri tərəfindən götürüldü. Çatdırılma: 15 dəq.",
+            "Bir az əvvəl", "#0EA5E9")
+        add("project", "checkmark-circle", "Layihəniz tamamlandı",
+            "Mebelləriniz artıq evinizdədir! Bizə rəy bildirməyi və ustanıza ulduz verməyi unutmayın.",
+            "Dünən", "#10B981")
+    else:  # vendor / supplier / factory / sex / technician / admin
+        add("inventory", "alert-circle", "Stok xəbərdarlığı",
+            "Smart kilidlər və mebel qulpları tükənmək üzrədir. İndi sifariş verin.",
+            "30 dəq əvvəl", "#EF4444")
+        add("logistics", "cube", "Yeni sifariş",
+            "Yeni B2B sifariş qəbul edildi. Anbarınızdan dərhal hazırlanması tələb olunur.",
+            "1 saat əvvəl", "#7C3AED")
+
+    return {"unread": len([i for i in items if i["kind"] != "reminder"]), "items": items}
+
+
+# ---------- Help Center / FAQ ----------
+HELP_FAQ = [
+    {"id": "h-1", "category": "Ölçü", "q": "Mebelin ölçüsü düzgün necə götürülür?",
+     "a": "Hündürlük, en və dərinliyi (mm) lazerli metr ilə 3 nöqtədən ölçün. Otağın divar dalğalanmaları varsa, ən dar nöqtəni yazın."},
+    {"id": "h-2", "category": "Blum", "q": "Blum menteşə neçə əddədir?",
+     "a": "Qapı hündürlüyü < 900mm üçün 2 ədəd; 900–1700mm üçün 3 ədəd; 1700–2200mm üçün 4 ədəd; 2200mm-dən böyük üçün 5 ədəd CLIP top."},
+    {"id": "h-3", "category": "Blum", "q": "TANDEMBOX ölçüləri hansılardır?",
+     "a": "Mövcud uzunluqlar: 270/300/350/400/450/500/550/600/650mm. Yan profil M (84mm) və ya K (115mm) seçilir. Yük gücü 30kg-a qədər."},
+    {"id": "h-4", "category": "Tender", "q": "Easy Apply ⚡ necə işləyir?",
+     "a": "Profil → Easy Apply Şablonu yaradın (qiymət, müddət, mesaj, taglar). Sonra istənilən tenderdə ⚡ düyməsi ilə 1 toxunuşla təklif gedir."},
+    {"id": "h-5", "category": "Çatdırılma", "q": "Kiçik aksesuar üçün ən sürətli yol?",
+     "a": "Şəhərdaxili 5kg-a qədər: Wolt (25-35 dəq) və ya Yango Express (20-30 dəq). Şəhərlərarası: Planet Group."},
+    {"id": "h-6", "category": "Çatdırılma", "q": "Sifariş qəbulu necə təsdiqlənir?",
+     "a": "Müştəri 6 simvollu QR kod alır. Çatdırılma anında ustaya göstərir → escrow ödəniş azad olunur."},
+    {"id": "h-7", "category": "Kəsim", "q": "Sex-ə kəsim sifarişi necə göndərilir?",
+     "a": "Konfiqurator ilə Cut-list yaradın → 'Sex-ə kəsim sifarişi göndər' düyməsi → Sex/CNC seçin → təsdiq."},
+    {"id": "h-8", "category": "Ödəniş", "q": "Mobilio Xalları nədir?",
+     "a": "Hər tamamlanmış sifarişdə 1% xal qazanırsınız. 100 xal = pulsuz çatdırılma. 1000 xal = VIP Usta statusu."},
+    {"id": "h-9", "category": "Profil", "q": "Necə 'Təsdiqlənmiş Usta' olum?",
+     "a": "Profil → Sertifikat və portfolio yüklə → Mobilio admin yoxlayır (1-3 iş günü) → mavi rozet aktivləşir."},
+    {"id": "h-10", "category": "Texniki", "q": "Ölçü uyğunsuzluğunda nə etməli?",
+     "a": "Konfiqurator avtomatik 0.1mm dəqiqliklə cut-list yaradır. Uyğunsuzluq tapsanız, 'Arbitraj müraciəti' yaradın və fotoları yükləyin."},
+]
+
+
+@api_router.get("/help/faq")
+async def help_faq(category: Optional[str] = None, q: Optional[str] = None):
+    items = HELP_FAQ
+    if category:
+        items = [x for x in items if x["category"].lower() == category.lower()]
+    if q:
+        ql = q.lower()
+        items = [x for x in items if ql in x["q"].lower() or ql in x["a"].lower()]
+    cats = sorted({x["category"] for x in HELP_FAQ})
+    return {"categories": cats, "items": items}
+
+
 # ---------- AI Mebelist Assistant (Gemini) ----------
 AI_SYSTEM_PROMPT = (
     "Sən 'Mebelist AI'-sən — Azərbaycanda Mebel Hub platformasının 24/7 assistanı. "
