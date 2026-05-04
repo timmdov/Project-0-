@@ -109,6 +109,84 @@ user_problem_statement: |
   and need end-to-end backend validation before UI testing.
 
 backend:
+  - task: "Easy Apply: master quote template (PUT/GET /api/me/quote-template)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "PUT /api/me/quote-template accepts {rate_per_m2, default_timeline_days, default_message, skill_tags}. GET returns the saved template (or {} if none). Restricted to master/designer/factory."
+      - working: true
+        agent: "testing"
+        comment: |
+          Verified against https://mebel-marketplace-1.preview.emergentagent.com/api — 4/4 checks pass.
+          * PUT with RR body {rate_per_m2:250, default_timeline_days:14, default_message:"12 illik təcrübə · Blum aksesuarları", skill_tags:["mətbəx","qarderob","blum"]} as elmar → 200 and persisted (numeric 250 stored as 250.0).
+          * GET returns the same object.
+          * PUT as customer → 403 "İcazə yoxdur".
+          * PUT empty body `{}` → 400 "Boş şablon".
+
+  - task: "Easy Apply: one-click bidding (POST /api/projects/{id}/proposals/easy)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Without body, uses saved template + project budget to auto-create proposal. 400 if no template. 400 if duplicate proposal. Sets easy_apply=true on the proposal doc."
+      - working: true
+        agent: "testing"
+        comment: |
+          5/5 checks pass.
+          * Customer created project with budget 2400. Elmar (has template) POST /proposals/easy with empty body → 200, easy_apply=true, price=2400.0, timeline_days=14, message carries the saved default_message (contains "Blum").
+          * Second call on same project → 400 "Bu layihəyə artıq təklif göndərmisiniz".
+          * Kamran (no template) → 400 "Əvvəlcə Easy Apply şablonunuzu profil-də saxlayın".
+          * Customer → 403 "İcazə yoxdur".
+
+  - task: "Smart Match: GET /api/projects/recommended"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Filters open tenders by master.services + quote_template.skill_tags substring match in title/description, +2 for matching city, +1 for budget set. Returns scored & sorted top N (default 8). Restricted to master/designer/factory."
+      - working: true
+        agent: "testing"
+        comment: |
+          5/5 checks pass. Route ordering is correct — `/projects/recommended` is declared before `/projects/{project_id}` in server.py so there is NO clash.
+          * Elmar (skill_tags=["mətbəx","qarderob","blum"], city=Bakı) GET /api/projects/recommended?limit=5 → 200 list of 5 open tenders, each carrying match_score (e.g. [9,9,6,5,5]). Seeded "Mətbəx dolabı və ada — premium" landed at index 0; the Gəncə terasa non-match was correctly filtered out (score 0).
+          * Customer → 403. No Authorization header → 401 "Avtorizasiya tələb olunur". Response remained a JSON list (never the 404 body "Layihə tapılmadı"), confirming route ordering is safe.
+
+  - task: "Blum Master Tools: GET /api/blum/templates + GET /api/blum/templates/{id}"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Public list of 6 hardcoded templates (CLIP top, TANDEMBOX antaro, AVENTOS HF, LEGRABOX, SERVO-DRIVE, TIP-ON). Optional ?category filter. /{id} returns 404 for unknown. No auth required."
+      - working: true
+        agent: "testing"
+        comment: |
+          4/4 checks pass, no auth required.
+          * GET /api/blum/templates → 200 list of exactly 6 items; every item has all required keys (id, category, title, subtitle, thumb, specs, steps[], video_url, hardware_brand="Blum") and non-empty steps arrays.
+          * ?category=Menteşə → [blum-clip-top] only.
+          * GET /api/blum/templates/blum-tandembox → single TANDEMBOX antaro object with full schema.
+          * GET /api/blum/templates/does-not-exist → 404 "Şablon tapılmadı".
+
   - task: "Cutting Orders workflow (estimate, create, list, status transitions)"
     implemented: true
     working: true
@@ -284,6 +362,18 @@ test_plan:
   test_priority: "high_first"
 
 agent_communication:
+  - agent: "testing"
+    message: |
+      Round 4 — Mobilio Phase 1 new task groups tested against https://mebel-marketplace-1.preview.emergentagent.com/api.
+      /app/backend_test.py: 22/22 checks pass. All four tasks flipped to working:true, needs_retesting:false.
+
+      ✅ PUT/GET /api/me/quote-template — persists all four fields; customer 403; empty body 400.
+      ✅ POST /api/projects/{id}/proposals/easy — uses saved template + project.budget (price=2400 when budget=2400), easy_apply=true, days=14; duplicate 400; no-template 400 with expected Azerbaijani message; customer 403.
+      ✅ GET /api/projects/recommended — returns JSON list with match_score per item, Mətbəx-titled tender ranked top, non-match (Gəncə terasa) filtered out (score 0). Customer 403, no-auth 401. Route is declared BEFORE /projects/{id} so no clash (response is always a list, never the 404 body).
+      ✅ /api/blum/templates — public list of exactly 6 items, all required keys present (id, category, title, subtitle, thumb, specs, steps[], video_url, hardware_brand="Blum"); ?category=Menteşə → [blum-clip-top]; /blum/templates/blum-tandembox single obj; /blum/templates/does-not-exist → 404.
+
+      No 500s, no schema mismatches, no auth leaks. Backend is green — main agent can summarise and finish.
+
   - agent: "main"
     message: |
       Re-test round 2: applied fixes for the 4 failures reported previously.

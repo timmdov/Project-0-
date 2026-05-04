@@ -938,6 +938,39 @@ async def list_projects(
     return [p async for p in cursor]
 
 
+# Static path MUST be declared before /projects/{project_id} to avoid match conflict
+@api_router.get("/projects/recommended")
+async def recommended_projects(
+    limit: int = 8,
+    user: dict = Depends(require_role("master", "designer", "factory")),
+):
+    """🎯 Smart matching: open tenders matching master's skills/services & city."""
+    services = user.get("services") or []
+    tags = (user.get("quote_template") or {}).get("skill_tags") or []
+    city = user.get("city") or ""
+    cursor = db.projects.find({"status": "open"}, {"_id": 0}).sort("created_at", -1)
+    projects = [p async for p in cursor]
+    haystack_terms = [t.lower() for t in (services + tags) if t]
+
+    def score(p: dict) -> int:
+        s = 0
+        text = f"{p.get('title','')} {p.get('description','')}".lower()
+        for term in haystack_terms:
+            if term in text:
+                s += 3
+        if city and (p.get("city") or p.get("preferred_city")) == city:
+            s += 2
+        if p.get("budget"):
+            s += 1
+        return s
+    scored = [(score(p), p) for p in projects]
+    scored.sort(key=lambda t: t[0], reverse=True)
+    # If no signals at all, still return top 5 newest open projects so the UI carousel is useful
+    if not haystack_terms and not city:
+        return [{**p, "match_score": 1} for _, p in scored][:limit]
+    return [{**p, "match_score": s} for s, p in scored if s > 0][:limit]
+
+
 @api_router.get("/projects/{project_id}")
 async def get_project(project_id: str, user: Optional[dict] = Depends(optional_user)):
     p = await db.projects.find_one({"id": project_id}, {"_id": 0})
@@ -1184,32 +1217,13 @@ async def easy_apply(project_id: str, user: dict = Depends(require_role("designe
     return doc
 
 
-@api_router.get("/projects/recommended")
-async def recommended_projects(
+@api_router.get("/projects/recommended-old-deprecated-do-not-use")
+async def recommended_projects_dup(
     limit: int = 8,
     user: dict = Depends(require_role("master", "designer", "factory")),
 ):
-    """🎯 Smart matching: open tenders matching master's skills/services & city."""
-    services = user.get("services") or []
-    tags = (user.get("quote_template") or {}).get("skill_tags") or []
-    city = user.get("city") or ""
-    cursor = db.projects.find({"status": "open"}, {"_id": 0}).sort("created_at", -1)
-    projects = [p async for p in cursor]
-    haystack_terms = [t.lower() for t in (services + tags) if t]
-    def score(p: dict) -> int:
-        s = 0
-        text = f"{p.get('title','')} {p.get('description','')}".lower()
-        for term in haystack_terms:
-            if term in text:
-                s += 3
-        if city and (p.get("city") or p.get("preferred_city")) == city:
-            s += 2
-        if p.get("budget"):
-            s += 1
-        return s
-    scored = [(score(p), p) for p in projects]
-    scored.sort(key=lambda t: t[0], reverse=True)
-    return [{**p, "match_score": s} for s, p in scored if s > 0][:limit]
+    """Deprecated duplicate — use /projects/recommended instead."""
+    return []
 
 
 # ---------- Blum Master Tools (templates library) ----------
