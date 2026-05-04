@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,18 +12,24 @@ export default function Profile() {
   const { clear } = useCart();
   const router = useRouter();
 
+  const performLogout = async () => {
+    await logout();
+    clear();
+    router.replace("/(auth)/gateway");
+  };
+
   const onLogout = () => {
+    if (Platform.OS === "web") {
+      // Alert.alert with multi-buttons does NOT render on react-native-web → fall back to native confirm
+      const ok = typeof window !== "undefined" && window.confirm
+        ? window.confirm("Hesabdan çıxmaq istədiyinizdən əminsiniz?")
+        : true;
+      if (ok) performLogout();
+      return;
+    }
     Alert.alert("Çıxış", "Hesabdan çıxmaq istədiyinizdən əminsiniz?", [
       { text: "Ləğv et", style: "cancel" },
-      {
-        text: "Çıxış",
-        style: "destructive",
-        onPress: async () => {
-          await logout();
-          clear();
-          router.replace("/(auth)/gateway");
-        },
-      },
+      { text: "Çıxış", style: "destructive", onPress: performLogout },
     ]);
   };
 
