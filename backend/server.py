@@ -1118,6 +1118,217 @@ async def set_free_shipping(body: FreeShippingUpdate, user: dict = Depends(requi
     return {"ok": True, "free_shipping_threshold": val}
 
 
+# ---------- Easy Apply: Master Quote Template + One-Click Bid ----------
+class QuoteTemplateUpdate(BaseModel):
+    rate_per_m2: Optional[float] = None
+    default_timeline_days: Optional[int] = None
+    default_message: Optional[str] = None
+    skill_tags: Optional[List[str]] = None  # e.g. ["mətbəx","qarderob","blum"]
+
+
+@api_router.put("/me/quote-template")
+async def set_quote_template(body: QuoteTemplateUpdate, user: dict = Depends(require_role("master", "designer", "factory"))):
+    update = {k: v for k, v in body.model_dump(exclude_none=True).items()}
+    if not update:
+        raise HTTPException(status_code=400, detail="Boş şablon")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"quote_template": update}})
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
+    return fresh.get("quote_template", {})
+
+
+@api_router.get("/me/quote-template")
+async def get_quote_template(user: dict = Depends(get_current_user)):
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "quote_template": 1})
+    return u.get("quote_template", {}) if u else {}
+
+
+@api_router.post("/projects/{project_id}/proposals/easy")
+async def easy_apply(project_id: str, user: dict = Depends(require_role("designer", "master", "factory"))):
+    """⚡ One-click bidding using master's saved quote template + project budget."""
+    proj = await db.projects.find_one({"id": project_id})
+    if not proj:
+        raise HTTPException(status_code=404, detail="Layihə tapılmadı")
+    if proj["status"] != "open":
+        raise HTTPException(status_code=400, detail="Layihə açıq deyil")
+    if await db.proposals.find_one({"project_id": project_id, "designer_id": user["id"]}):
+        raise HTTPException(status_code=400, detail="Bu layihəyə artıq təklif göndərmisiniz")
+    tpl = (user.get("quote_template") or {})
+    if not tpl:
+        raise HTTPException(status_code=400, detail="Əvvəlcə Easy Apply şablonunuzu profil-də saxlayın")
+    # Compute price: prefer project budget; else use rate*m2 if encoded; else fallback flat 500
+    price = proj.get("budget") or proj.get("budget_max") or proj.get("budget_min") or 0
+    if not price and tpl.get("rate_per_m2"):
+        price = float(tpl["rate_per_m2"]) * 10  # mock 10 m² avg
+    if not price:
+        price = 500.0
+    days = int(tpl.get("default_timeline_days") or 14)
+    message = (tpl.get("default_message") or "Şablon təklif (Easy Apply ⚡)").strip()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "project_id": project_id,
+        "designer_id": user["id"],
+        "designer_name": user["name"],
+        "designer_avatar": user.get("avatar"),
+        "designer_role": user["role"],
+        "price": float(price),
+        "timeline_days": days,
+        "message": message,
+        "note": message,
+        "status": "pending",
+        "easy_apply": True,
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.proposals.insert_one(doc)
+    await db.projects.update_one({"id": project_id}, {"$inc": {"proposals_count": 1}})
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/projects/recommended")
+async def recommended_projects(
+    limit: int = 8,
+    user: dict = Depends(require_role("master", "designer", "factory")),
+):
+    """🎯 Smart matching: open tenders matching master's skills/services & city."""
+    services = user.get("services") or []
+    tags = (user.get("quote_template") or {}).get("skill_tags") or []
+    city = user.get("city") or ""
+    cursor = db.projects.find({"status": "open"}, {"_id": 0}).sort("created_at", -1)
+    projects = [p async for p in cursor]
+    haystack_terms = [t.lower() for t in (services + tags) if t]
+    def score(p: dict) -> int:
+        s = 0
+        text = f"{p.get('title','')} {p.get('description','')}".lower()
+        for term in haystack_terms:
+            if term in text:
+                s += 3
+        if city and (p.get("city") or p.get("preferred_city")) == city:
+            s += 2
+        if p.get("budget"):
+            s += 1
+        return s
+    scored = [(score(p), p) for p in projects]
+    scored.sort(key=lambda t: t[0], reverse=True)
+    return [{**p, "match_score": s} for s, p in scored if s > 0][:limit]
+
+
+# ---------- Blum Master Tools (templates library) ----------
+BLUM_TEMPLATES = [
+    {
+        "id": "blum-clip-top",
+        "category": "Menteşə",
+        "title": "CLIP top BLUMOTION 110°",
+        "subtitle": "Soft-close menteşə quraşdırma",
+        "thumb": "https://images.unsplash.com/photo-1558618047-3c8c76ca7d13?w=400",
+        "specs": {"diameter_mm": 35, "depth_mm": 12.5, "angle": "110°", "weight_kg": 9},
+        "steps": [
+            "Qapı kənarından 22mm + 7mm zümmər (qapı qalınlığı 16mm üçün)",
+            "Forstner ucu 35mm Ø ilə dəyirmi yer aç",
+            "Menteşə taxılır, vintlər çəkilir 4×16mm",
+            "BLUMOTION mexanizmi soft-close avtomatik aktivləşir",
+        ],
+        "video_url": "https://www.blum.com/clip-top-installation",
+        "hardware_brand": "Blum",
+    },
+    {
+        "id": "blum-tandembox",
+        "category": "Çəkməcə",
+        "title": "TANDEMBOX antaro",
+        "subtitle": "Metal çəkməcə qaydaları (full extension)",
+        "thumb": "https://images.unsplash.com/photo-1631679706909-1844bbd07221?w=400",
+        "specs": {"length_mm": "270-650", "load_kg": 30, "side_height_mm": 84},
+        "steps": [
+            "Çəkməcə dərinliyi 270/300/350/400/450/500/550/600/650 ölçü seçilir",
+            "Yan profillər kabin daxilinə vintlənir (4×16)",
+            "Front fixinq plitəsi qoyulur, qapaq dəqiq 3mm boşluq",
+            "BLUMOTION soft-close artilleriyası tələb olunur",
+        ],
+        "video_url": "https://www.blum.com/tandembox-antaro",
+        "hardware_brand": "Blum",
+    },
+    {
+        "id": "blum-aventos-hf",
+        "category": "Lift sistemi",
+        "title": "AVENTOS HF Bi-fold",
+        "subtitle": "İki taylı yuxarı qalxan qapaq",
+        "thumb": "https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=400",
+        "specs": {"max_door_height_mm": 1040, "max_weight_kg": 14.5},
+        "steps": [
+            "Yan kabinet hündürlüyü 480-1040mm aralığında",
+            "Lift mexanizmi yan divarlara fiksə olunur",
+            "Üst və alt qapaqlar AVENTOS aksesuarları ilə birləşir",
+            "Qaldırma qüvvəsi qapaq çəkisinə görə tənzimlənir",
+        ],
+        "video_url": "https://www.blum.com/aventos-hf",
+        "hardware_brand": "Blum",
+    },
+    {
+        "id": "blum-legrabox",
+        "category": "Çəkməcə",
+        "title": "LEGRABOX pure",
+        "subtitle": "İncə dizaynlı premium çəkməcə (12.7mm yan)",
+        "thumb": "https://images.unsplash.com/photo-1556909211-d5b07ab6e2dc?w=400",
+        "specs": {"length_mm": "270-600", "load_kg": 40, "side_height_mm": 90},
+        "steps": [
+            "M-side ölçüsü 90mm, premium görünüş",
+            "Push-to-open və ya servo-drive opsiyaları",
+            "Front montajı klipsli sistemlə 60 saniyəyə",
+            "TIP-ON / BLUMOTION aksesuarları seçilir",
+        ],
+        "video_url": "https://www.blum.com/legrabox",
+        "hardware_brand": "Blum",
+    },
+    {
+        "id": "blum-servo-drive",
+        "category": "Avtomatlaşdırma",
+        "title": "SERVO-DRIVE",
+        "subtitle": "Toxunuşla açılan elektrik mexanizmi",
+        "thumb": "https://images.unsplash.com/photo-1556909114-44e3e9399a2e?w=400",
+        "specs": {"voltage": "24V DC", "tap_force_n": 12, "compatible": "TANDEMBOX, LEGRABOX"},
+        "steps": [
+            "Çəkməcə bağlı vəziyyətdə qapağa toxunma → açılır",
+            "Cable ID kabel idarəetmə bloku quraşdırılır",
+            "Hər çəkməcəyə 1 servo-drive moduldur",
+            "Sinxronizasiya bütün mətbəxə yayılır",
+        ],
+        "video_url": "https://www.blum.com/servo-drive",
+        "hardware_brand": "Blum",
+    },
+    {
+        "id": "blum-tip-on",
+        "category": "Mexaniki",
+        "title": "TIP-ON",
+        "subtitle": "Tutacaqsız mexaniki açılma",
+        "thumb": "https://images.unsplash.com/photo-1556909067-5c9d61eb4c91?w=400",
+        "specs": {"trigger_distance_mm": 38, "compatible": "Bütün Blum sistem"},
+        "steps": [
+            "Qapağa basıldıqda yay 38mm açır",
+            "Adaptör çəkməcənin arxa divarına quraşdırılır",
+            "Magnit plitəsi front üzərinə yerləşir",
+            "BLUMOTION ilə birləşdikdə soft-close + push-open"
+        ],
+        "video_url": "https://www.blum.com/tip-on",
+        "hardware_brand": "Blum",
+    },
+]
+
+
+@api_router.get("/blum/templates")
+async def list_blum_templates(category: Optional[str] = None):
+    items = BLUM_TEMPLATES
+    if category:
+        items = [t for t in items if t["category"].lower() == category.lower()]
+    return items
+
+
+@api_router.get("/blum/templates/{template_id}")
+async def get_blum_template(template_id: str):
+    for t in BLUM_TEMPLATES:
+        if t["id"] == template_id:
+            return t
+    raise HTTPException(status_code=404, detail="Şablon tapılmadı")
+
+
 # ---------- AI Mebelist Assistant (Gemini) ----------
 AI_SYSTEM_PROMPT = (
     "Sən 'Mebelist AI'-sən — Azərbaycanda Mebel Hub platformasının 24/7 assistanı. "

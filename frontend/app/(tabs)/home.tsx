@@ -30,6 +30,8 @@ type Master = {
   rating?: number; reviews_count?: number; specialties?: string[]; verified?: boolean;
 };
 
+type RecProject = { id: string; title: string; description: string; budget?: number; preferred_city?: string; match_score: number };
+
 export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
@@ -37,24 +39,32 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [ikelProducts, setIkel] = useState<Product[]>([]);
   const [masters, setMasters] = useState<Master[]>([]);
+  const [recommended, setRecommended] = useState<RecProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const isPro = user?.role === "master" || user?.role === "designer" || user?.role === "factory";
+
   const load = useCallback(async () => {
     try {
-      const [p, m] = await Promise.all([
+      const tasks: Promise<any>[] = [
         api<Product[]>("/products", { params: { brand: "İKEL MT", limit: 6 } }),
         api<Master[]>("/masters"),
-      ]);
+      ];
+      if (isPro) {
+        tasks.push(api<RecProject[]>("/projects/recommended", { params: { limit: 6 } }).catch(() => []));
+      }
+      const [p, m, rec] = await Promise.all(tasks);
       setIkel(p);
-      setMasters(m.slice(0, 6));
+      setMasters((m as Master[]).slice(0, 6));
+      if (isPro) setRecommended((rec as RecProject[]) || []);
     } catch (e) {
       console.log(e);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isPro]);
 
   useEffect(() => {
     load();
@@ -80,7 +90,7 @@ export default function Home() {
           <View style={styles.heroOverlay} />
           <View style={styles.heroContent}>
             <Text style={styles.heroHi}>Salam, {user?.name?.split(" ")[0]}</Text>
-            <Text style={styles.heroTitle}>Mebel aksesuarı və{"\n"}usta tap — bir platformada</Text>
+            <Text style={styles.heroTitle}>Mobilio · Mebel sənayesi{"\n"}rəqəmsal hub</Text>
             <View style={styles.searchBox} testID="home-search-box">
               <Ionicons name="search" size={18} color={colors.textMuted} />
               <TextInput
@@ -119,10 +129,51 @@ export default function Home() {
           </TouchableOpacity>
         </View>
 
+        {/* 🎯 Smart Match — recommended projects (Pro Panel only) */}
+        {isPro && recommended.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={styles.smartBadge}>
+                  <Ionicons name="sparkles" size={12} color="#fff" />
+                  <Text style={styles.smartBadgeText}>SMART MATCH</Text>
+                </View>
+                <Text style={styles.sectionTitle}>Sizə uyğun layihələr</Text>
+              </View>
+              <TouchableOpacity onPress={() => router.push("/projects")}>
+                <Text style={styles.seeAll}>Hamısı →</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md, gap: 12 }}>
+              {recommended.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  testID={`rec-${p.id}`}
+                  style={styles.recCard}
+                  onPress={() => router.push(`/project/${p.id}`)}
+                >
+                  <View style={styles.matchScore}>
+                    <Text style={styles.matchScoreText}>{Math.min(99, 60 + p.match_score * 8)}% match</Text>
+                  </View>
+                  <Text style={styles.recTitle} numberOfLines={2}>{p.title}</Text>
+                  <Text style={styles.recDesc} numberOfLines={2}>{p.description}</Text>
+                  <View style={{ flexDirection: "row", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                    {p.budget ? <Text style={styles.recTag}>💰 {p.budget.toFixed(0)} ₼</Text> : null}
+                    {p.preferred_city ? <Text style={styles.recTag}>📍 {p.preferred_city}</Text> : null}
+                  </View>
+                  <View style={styles.recApplyBtn}>
+                    <Text style={styles.recApplyText}>⚡ Easy Apply →</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Mebel Hub — new industrial roles */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Mebel Hub</Text>
+            <Text style={styles.sectionTitle}>Mobilio Hub</Text>
             <Text style={{ color: colors.textLight, fontSize: 11 }}>Bütün sənaye</Text>
           </View>
           <View style={styles.hubGrid}>
@@ -136,6 +187,20 @@ export default function Home() {
             <HubCard icon="hammer-outline" label="Ustalar" onPress={() => router.push("/(tabs)/masters")} testID="hub-master" />
           </View>
         </View>
+
+        {/* Blum Master Tools — visible for Pro Panel */}
+        {isPro && (
+          <View style={[styles.section, { paddingHorizontal: spacing.md }]}>
+            <TouchableOpacity testID="blum-tools-banner" style={styles.blumBanner} onPress={() => router.push("/blum-tools")}>
+              <View style={styles.blumLogo}><Text style={styles.blumLogoText}>Blum®</Text></View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.blumTitle}>Blum Master Tools</Text>
+                <Text style={styles.blumSub}>CLIP top, TANDEMBOX, AVENTOS — texniki şablonlar və quraşdırma videoları</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={22} color={colors.primaryDark} />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* İKEL MT Pinned brand */}
         <View style={styles.section}>
@@ -312,6 +377,44 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   pinBadgeText: { color: "#fff", fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
+  smartBadge: {
+    flexDirection: "row", alignItems: "center", gap: 3,
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: radius.full,
+  },
+  smartBadgeText: { color: "#fff", fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
+  recCard: {
+    width: 230,
+    backgroundColor: "#fff",
+    borderRadius: radius.lg,
+    padding: 12,
+    borderWidth: 1.5,
+    borderColor: "#7C3AED33",
+  },
+  matchScore: {
+    alignSelf: "flex-start",
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: radius.full,
+    marginBottom: 6,
+  },
+  matchScoreText: { color: "#fff", fontSize: 10, fontWeight: "800" },
+  recTitle: { fontWeight: "800", color: colors.primaryDark, fontSize: 14 },
+  recDesc: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
+  recTag: { fontSize: 10, color: colors.primaryDark, backgroundColor: "#F1F5F9", paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
+  recApplyBtn: { marginTop: 10, backgroundColor: "#FFC107", paddingVertical: 8, borderRadius: radius.sm, alignItems: "center" },
+  recApplyText: { color: colors.primaryDark, fontWeight: "900", fontSize: 12 },
+  blumBanner: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#FFF8E1",
+    borderLeftWidth: 4, borderLeftColor: "#FFC107",
+    padding: 14, borderRadius: radius.lg,
+  },
+  blumLogo: { width: 52, height: 52, borderRadius: 8, backgroundColor: "#FFC107", alignItems: "center", justifyContent: "center" },
+  blumLogoText: { color: "#000", fontWeight: "900", fontSize: 12 },
+  blumTitle: { fontSize: 15, fontWeight: "800", color: colors.primaryDark },
+  blumSub: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
   prodCard: {
     width: 160,
     backgroundColor: "#fff",

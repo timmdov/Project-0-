@@ -18,6 +18,8 @@ export default function ProjectsTender() {
   const [refreshing, setRefreshing] = useState(false);
   const [modal, setModal] = useState(false);
   const [sel, setSel] = useState<any>(null);
+  const [easyApplying, setEasyApplying] = useState<string | null>(null);
+  const [hasTemplate, setHasTemplate] = useState(false);
 
   // customer new project
   const [title, setTitle] = useState("");
@@ -37,6 +39,17 @@ export default function ProjectsTender() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Load whether master has Easy Apply template
+  useEffect(() => {
+    if (!isBidder) return;
+    (async () => {
+      try {
+        const tpl = await api<any>("/me/quote-template");
+        setHasTemplate(!!tpl && Object.keys(tpl).length > 0);
+      } catch {}
+    })();
+  }, [isBidder]);
+
   const createProject = async () => {
     if (!title.trim() || !desc.trim()) { Alert.alert("Xəta", "Ad və təsvir daxil edin"); return; }
     try {
@@ -52,6 +65,30 @@ export default function ProjectsTender() {
       setSel(null); setPrice(""); setDays(""); setMsg("");
       Alert.alert("Təklif göndərildi!");
     } catch (e: any) { Alert.alert("Xəta", e.message); }
+  };
+
+  const easyApply = async (project: any) => {
+    if (!hasTemplate) {
+      Alert.alert(
+        "Şablon tələb olunur",
+        "Easy Apply ⚡ üçün əvvəlcə bir dəfə şablonunuzu saxlayın.",
+        [
+          { text: "Ləğv et", style: "cancel" },
+          { text: "Şablon yarat", onPress: () => router.push("/easy-apply-template") },
+        ]
+      );
+      return;
+    }
+    setEasyApplying(project.id);
+    try {
+      await api(`/projects/${project.id}/proposals/easy`, { method: "POST", body: {} });
+      Alert.alert("⚡ Təklif göndərildi!", "Şablonunuz əsasında təklif uğurla yerləşdirildi.");
+      load();
+    } catch (e: any) {
+      Alert.alert("Xəta", e.message);
+    } finally {
+      setEasyApplying(null);
+    }
   };
 
   return (
@@ -89,9 +126,25 @@ export default function ProjectsTender() {
                 <View style={[styles.tag, { backgroundColor: colors.primary }]}><Text style={[styles.tagT, { color: "#fff" }]}>{item.proposals_count} təklif</Text></View>
               </View>
               {isBidder && item.status === "open" && (
-                <TouchableOpacity testID={`bid-${item.id}`} style={styles.bidBtn} onPress={() => setSel(item)}>
-                  <Text style={styles.bidBtnText}>Təklif göndər →</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                  {hasTemplate && (
+                    <TouchableOpacity
+                      testID={`easy-${item.id}`}
+                      style={[styles.bidBtn, styles.easyBtn]}
+                      onPress={() => easyApply(item)}
+                      disabled={easyApplying === item.id}
+                    >
+                      {easyApplying === item.id ? (
+                        <ActivityIndicator color={colors.primaryDark} size="small" />
+                      ) : (
+                        <Text style={[styles.bidBtnText, { color: colors.primaryDark }]}>⚡ Easy Apply</Text>
+                      )}
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity testID={`bid-${item.id}`} style={[styles.bidBtn, { flex: 1 }]} onPress={() => setSel(item)}>
+                    <Text style={styles.bidBtnText}>Təklif göndər →</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </TouchableOpacity>
           )}
@@ -140,8 +193,9 @@ const styles = StyleSheet.create({
   pDesc: { color: colors.textMuted, fontSize: 13, marginTop: 4 },
   tag: { backgroundColor: "#F1F5F9", paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.full },
   tagT: { fontSize: 11, color: colors.primary, fontWeight: "700" },
-  bidBtn: { marginTop: 10, backgroundColor: colors.primary, paddingVertical: 10, borderRadius: radius.sm, alignItems: "center" },
+  bidBtn: { marginTop: 10, backgroundColor: colors.primary, paddingVertical: 10, borderRadius: radius.sm, alignItems: "center", flex: 1 },
   bidBtnText: { color: "#fff", fontWeight: "800" },
+  easyBtn: { backgroundColor: "#FFC107", flex: 1 },
   modalWrap: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" },
   modalCard: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: spacing.lg, paddingBottom: 40 },
   modalTitle: { fontSize: 18, fontWeight: "800", color: colors.primaryDark, marginBottom: 12 },

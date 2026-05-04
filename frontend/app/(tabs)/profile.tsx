@@ -21,7 +21,7 @@ export default function Profile() {
         onPress: async () => {
           await logout();
           clear();
-          router.replace("/(auth)/login");
+          router.replace("/(auth)/gateway");
         },
       },
     ]);
@@ -115,6 +115,20 @@ export default function Profile() {
               desc="Aksesuarları endirimlə al"
               onPress={() => router.push("/(tabs)/catalog")}
             />
+            <MenuItem
+              testID="easy-apply-tpl"
+              icon="flash-outline"
+              label="Easy Apply ⚡ Şablonu"
+              desc="Bir toxunuşla tender təklifləri üçün şablon"
+              onPress={() => router.push("/easy-apply-template")}
+            />
+            <MenuItem
+              testID="blum-tools-link"
+              icon="library-outline"
+              label="Blum Master Tools"
+              desc="Texniki şablonlar və quraşdırma videoları"
+              onPress={() => router.push("/blum-tools")}
+            />
           </View>
         )}
 
@@ -173,7 +187,7 @@ export default function Profile() {
         )}
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Mebel Hub</Text>
+          <Text style={styles.sectionTitle}>Mobilio Hub</Text>
           <MenuItem testID="hub-all-sex" icon="cut-outline" label="Sex / CNC tap"
             desc="Kəsim və kənar yapışdırma sexləri" onPress={() => router.push("/directory/sex")} />
           <MenuItem testID="hub-all-factory" icon="business-outline" label="Fabrik tap"

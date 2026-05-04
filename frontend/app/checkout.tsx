@@ -49,7 +49,7 @@ export default function Checkout() {
       clear();
       Alert.alert(
         "Sifariş təsdiqləndi!",
-        `${res.message}\n\n📱 WhatsApp bildirişi: "Sifarişiniz Mebel Ustası-da təsdiqləndi. Çatdırılma təşkil edilir."`,
+        `${res.message}\n\n📱 WhatsApp bildirişi: "Sifarişiniz Mobilio-da təsdiqləndi. Çatdırılma təşkil edilir."`,
         [{ text: "Sifarişlərə bax", onPress: () => router.replace("/orders") }]
       );
     } catch (e: any) {

@@ -11,7 +11,7 @@ export default function Index() {
   useEffect(() => {
     if (!loading) {
       if (user) router.replace("/(tabs)/home");
-      else router.replace("/(auth)/login");
+      else router.replace("/(auth)/gateway");
     }
   }, [user, loading]);
 

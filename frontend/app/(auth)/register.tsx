@@ -65,7 +65,7 @@ export default function Register() {
     >
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.h1}>Qeydiyyat</Text>
-        <Text style={styles.sub}>Mebel Hub Azerbaijan-a qoşulun</Text>
+        <Text style={styles.sub}>Mobilio Azerbaijan-a qoşulun</Text>
 
         <Text style={styles.label}>Kim olaraq qoşulursunuz?</Text>
         <View style={styles.rolesGrid}>
