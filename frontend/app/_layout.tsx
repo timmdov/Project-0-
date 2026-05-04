@@ -25,6 +25,7 @@ export default function RootLayout() {
             <Stack.Screen name="quotes" />
             <Stack.Screen name="blum-tools" options={{ presentation: "card" }} />
             <Stack.Screen name="easy-apply-template" options={{ presentation: "card" }} />
+            <Stack.Screen name="configurator" options={{ presentation: "card" }} />
           </Stack>
         </CartProvider>
       </AuthProvider>

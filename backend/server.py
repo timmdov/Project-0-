@@ -1151,6 +1151,312 @@ async def set_free_shipping(body: FreeShippingUpdate, user: dict = Depends(requi
     return {"ok": True, "free_shipping_threshold": val}
 
 
+# ---------- Master-Tech Configurator: Cabinet → BOM + Cut-List ----------
+class CabinetConfigRequest(BaseModel):
+    name: Optional[str] = "Kabinet"
+    width_mm: int = Field(ge=200, le=4000)        # ön taxta eni
+    height_mm: int = Field(ge=200, le=3000)       # hündürlük
+    depth_mm: int = Field(ge=150, le=900)         # dərinlik
+    doors_count: int = Field(default=2, ge=0, le=8)
+    drawers_count: int = Field(default=0, ge=0, le=8)
+    shelves_count: int = Field(default=1, ge=0, le=10)
+    has_lift_door: bool = False                   # üst qaldıran AVENTOS qapaq
+    has_servo_drive: bool = False                 # elektrik aç
+    soft_close: bool = True                       # BLUMOTION soft-close
+    push_to_open: bool = False                    # TIP-ON tutacaqsız
+    panel_thickness_mm: int = Field(default=18, ge=10, le=25)
+    back_thickness_mm: int = Field(default=8, ge=3, le=18)
+    edge_banding_sides: int = Field(default=2, ge=0, le=4)
+
+
+def _hinges_per_door(height_mm: int) -> int:
+    """Blum tövsiyələri: < 900mm = 2, 900-1700mm = 3, 1700-2200mm = 4, > 2200mm = 5."""
+    if height_mm < 900: return 2
+    if height_mm < 1700: return 3
+    if height_mm < 2200: return 4
+    return 5
+
+
+def _drawer_depth_options(depth_mm: int) -> int:
+    """Mövcud TANDEMBOX uzunluqları: 270/300/350/400/450/500/550/600/650."""
+    candidates = [270, 300, 350, 400, 450, 500, 550, 600, 650]
+    avail = [c for c in candidates if c <= depth_mm - 50]
+    return max(avail) if avail else 270
+
+
+def _aventos_size(height_mm: int) -> str:
+    """AVENTOS HF qaldırma qüvvəsi qrupu — front hündürlüyünə görə."""
+    if height_mm <= 480: return "AVENTOS HF small"
+    if height_mm <= 760: return "AVENTOS HF medium"
+    if height_mm <= 1040: return "AVENTOS HF large"
+    return "AVENTOS HF XL (sifariş ilə)"
+
+
+def _build_cabinet(cfg: CabinetConfigRequest) -> dict:
+    W = cfg.width_mm
+    H = cfg.height_mm
+    D = cfg.depth_mm
+    pt = cfg.panel_thickness_mm
+    bt = cfg.back_thickness_mm
+
+    # Panellər (cut-list) — standart qutu konstruksiyası
+    inner_w = W - 2 * pt
+    panels: List[dict] = [
+        {"name": "Yan panel (sol)", "w_mm": D, "h_mm": H, "qty": 1, "edging_mm": (D + H) * 1, "holes": 0},
+        {"name": "Yan panel (sağ)", "w_mm": D, "h_mm": H, "qty": 1, "edging_mm": (D + H) * 1, "holes": 0},
+        {"name": "Üst panel", "w_mm": inner_w, "h_mm": D, "qty": 1, "edging_mm": inner_w, "holes": 0},
+        {"name": "Alt panel", "w_mm": inner_w, "h_mm": D, "qty": 1, "edging_mm": inner_w, "holes": 0},
+    ]
+    # Arxa panel (HDF) — ayrıca panel kateqoriyası
+    panels.append({"name": "Arxa panel (HDF)", "w_mm": W - 4, "h_mm": H - 4, "qty": 1, "edging_mm": 0, "holes": 0, "thickness_mm": bt})
+
+    # Rəflər
+    if cfg.shelves_count > 0:
+        panels.append({
+            "name": "Rəf",
+            "w_mm": inner_w - 4,
+            "h_mm": D - 20,
+            "qty": cfg.shelves_count,
+            "edging_mm": (inner_w - 4),
+            "holes": 0,
+        })
+
+    # Qapaqlar
+    if cfg.doors_count > 0 and not cfg.has_lift_door:
+        door_w = (W - 4) // max(1, cfg.doors_count)
+        usable_h = H - (200 if cfg.drawers_count > 0 else 0)
+        door_h = usable_h
+        hinges_each = _hinges_per_door(door_h)
+        panels.append({
+            "name": "Qapaq",
+            "w_mm": door_w - 2,
+            "h_mm": door_h - 2,
+            "qty": cfg.doors_count,
+            "edging_mm": 2 * (door_w + door_h),
+            "holes": hinges_each,  # menteşə kasası deşikləri
+        })
+
+    # Lift qapaq (AVENTOS HF)
+    if cfg.has_lift_door:
+        front_h = min(H - 50, 1040)
+        panels.append({
+            "name": "Lift qapaq (front)",
+            "w_mm": W - 4,
+            "h_mm": front_h,
+            "qty": 1,
+            "edging_mm": 2 * (W + front_h),
+            "holes": 0,
+        })
+
+    # Çəkməcə frontu
+    drawer_depth = _drawer_depth_options(D)
+    if cfg.drawers_count > 0:
+        drawer_h = max(120, (200 if cfg.doors_count else H - 100) // max(1, cfg.drawers_count))
+        panels.append({
+            "name": "Çəkməcə frontu",
+            "w_mm": W - 4,
+            "h_mm": drawer_h,
+            "qty": cfg.drawers_count,
+            "edging_mm": 2 * (W + drawer_h),
+            "holes": 0,
+        })
+
+    # ---- BOM (Blum hardware) ----
+    hardware: List[dict] = []
+    if cfg.doors_count > 0 and not cfg.has_lift_door:
+        usable_h = H - (200 if cfg.drawers_count > 0 else 0)
+        hinges_each = _hinges_per_door(usable_h)
+        total_hinges = hinges_each * cfg.doors_count
+        hardware.append({
+            "sku": "71B3550" if cfg.soft_close else "71T3550",
+            "blum_template_id": "blum-clip-top",
+            "name": f"CLIP top BLUMOTION 110° {'(soft-close)' if cfg.soft_close else ''}".strip(),
+            "category": "Menteşə",
+            "qty": total_hinges,
+            "spec": f"35mm Ø · 110° açılış · qapı başına {hinges_each} ədəd",
+            "brand": "Blum",
+        })
+        # Mounting plates
+        hardware.append({
+            "sku": "175H7100",
+            "blum_template_id": "blum-clip-top",
+            "name": "CLIP top mounting plate",
+            "category": "Menteşə",
+            "qty": total_hinges,
+            "spec": "0mm distance · vint ilə",
+            "brand": "Blum",
+        })
+
+    if cfg.drawers_count > 0:
+        hardware.append({
+            "sku": f"TBX-ANT-{drawer_depth}",
+            "blum_template_id": "blum-tandembox",
+            "name": f"TANDEMBOX antaro M-side {drawer_depth}mm",
+            "category": "Çəkməcə",
+            "qty": cfg.drawers_count,
+            "spec": f"Uzunluq {drawer_depth}mm · M (84mm yan) · 30kg yük",
+            "brand": "Blum",
+        })
+        if cfg.soft_close:
+            hardware.append({
+                "sku": "Z70.B500BS",
+                "blum_template_id": "blum-tandembox",
+                "name": "BLUMOTION for TANDEMBOX",
+                "category": "Çəkməcə",
+                "qty": cfg.drawers_count,
+                "spec": "Soft-close mexanizmi",
+                "brand": "Blum",
+            })
+
+    if cfg.has_lift_door:
+        hardware.append({
+            "sku": "20K2C00.05",
+            "blum_template_id": "blum-aventos-hf",
+            "name": _aventos_size(H),
+            "category": "Lift sistemi",
+            "qty": 1,
+            "spec": f"Front hündürlüyü ≤{min(H, 1040)}mm",
+            "brand": "Blum",
+        })
+
+    if cfg.has_servo_drive:
+        hardware.append({
+            "sku": "Z10NE020A",
+            "blum_template_id": "blum-servo-drive",
+            "name": "SERVO-DRIVE",
+            "category": "Avtomatlaşdırma",
+            "qty": max(1, cfg.drawers_count),
+            "spec": "24V DC · toxunuşla aç",
+            "brand": "Blum",
+        })
+
+    if cfg.push_to_open:
+        hardware.append({
+            "sku": "T55.7150S",
+            "blum_template_id": "blum-tip-on",
+            "name": "TIP-ON",
+            "category": "Mexaniki",
+            "qty": cfg.doors_count + cfg.drawers_count,
+            "spec": "38mm açılış məsafəsi · tutacaqsız",
+            "brand": "Blum",
+        })
+
+    # ---- SVG (front + side) ----
+    # Hər mm = 0.25 px (kiçik scale)
+    s = 0.25
+    front_w = round(W * s)
+    front_h = round(H * s)
+    side_w = round(D * s)
+    pad = 30
+    svg_w = front_w + side_w + pad * 3
+    svg_h = front_h + pad * 2 + 40
+
+    # Door splits
+    door_lines = ""
+    if cfg.doors_count > 1 and not cfg.has_lift_door:
+        for i in range(1, cfg.doors_count):
+            x = pad + round((W * i / cfg.doors_count) * s)
+            door_lines += f'<line x1="{x}" y1="{pad}" x2="{x}" y2="{pad + front_h}" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3 3"/>'
+
+    drawer_lines = ""
+    if cfg.drawers_count > 0 and not cfg.has_lift_door:
+        drawer_total_h = round((200 if cfg.doors_count else H) * s)
+        per_h = drawer_total_h / max(1, cfg.drawers_count)
+        for i in range(cfg.drawers_count):
+            y = pad + front_h - drawer_total_h + round(per_h * i)
+            drawer_lines += f'<rect x="{pad}" y="{y}" width="{front_w}" height="{round(per_h)}" fill="#FEF3C7" stroke="#D4AF37" stroke-width="1"/>'
+
+    lift_overlay = ""
+    if cfg.has_lift_door:
+        front_h_lift = round(min(H - 50, 1040) * s)
+        lift_overlay = f'''<rect x="{pad}" y="{pad}" width="{front_w}" height="{front_h_lift}" fill="#FEE2E2" stroke="#DC2626" stroke-width="2"/>
+        <text x="{pad + front_w/2}" y="{pad + front_h_lift/2}" text-anchor="middle" fill="#991B1B" font-size="11" font-weight="700">AVENTOS HF</text>'''
+
+    side_x = pad + front_w + pad
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w} {svg_h}" width="{svg_w}" height="{svg_h}">
+      <defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="#E2E8F0" stroke-width="0.5"/></pattern></defs>
+      <rect width="100%" height="100%" fill="#fff"/>
+      <rect x="0" y="0" width="{svg_w}" height="{svg_h}" fill="url(#grid)"/>
+      <!-- Front view -->
+      <rect x="{pad}" y="{pad}" width="{front_w}" height="{front_h}" fill="#F8FAFC" stroke="#1E3A5F" stroke-width="2"/>
+      {door_lines}
+      {drawer_lines}
+      {lift_overlay}
+      <text x="{pad}" y="{pad + front_h + 20}" fill="#475569" font-size="11" font-weight="600">ÖN GÖRÜNÜŞ · {W}×{H}mm</text>
+      <!-- Side view -->
+      <rect x="{side_x}" y="{pad}" width="{side_w}" height="{front_h}" fill="#F8FAFC" stroke="#1E3A5F" stroke-width="2"/>
+      <text x="{side_x}" y="{pad + front_h + 20}" fill="#475569" font-size="11" font-weight="600">YAN · {D}×{H}mm</text>
+    </svg>'''
+
+    # Cut-list summary
+    total_panels = sum(p["qty"] for p in panels)
+    total_area_m2 = round(sum((p["w_mm"] * p["h_mm"]) / 1_000_000 * p["qty"] for p in panels), 2)
+    total_edging_m = round(sum((p.get("edging_mm", 0)) / 1000 * p["qty"] for p in panels), 2)
+
+    return {
+        "name": cfg.name,
+        "dimensions": {"width_mm": W, "height_mm": H, "depth_mm": D},
+        "config": cfg.model_dump(),
+        "panels": panels,
+        "hardware": hardware,
+        "summary": {
+            "panels_count": total_panels,
+            "panel_types": len(panels),
+            "total_area_m2": total_area_m2,
+            "total_edging_m": total_edging_m,
+            "hardware_items": sum(h["qty"] for h in hardware),
+            "hardware_skus": len(hardware),
+        },
+        "svg": svg,
+    }
+
+
+@api_router.post("/configurator/cabinet")
+async def configurator_cabinet(
+    body: CabinetConfigRequest,
+    user: dict = Depends(require_role("master", "designer", "factory", "customer")),
+):
+    """🛠️ Master-Tech: cabinet config → BOM + cut-list + 2D drawing (SVG)."""
+    return _build_cabinet(body)
+
+
+# Save / fetch saved configurations (so master can attach them to Easy Apply)
+class SaveConfigRequest(BaseModel):
+    config: dict
+    result: dict
+    project_id: Optional[str] = None
+
+
+@api_router.post("/configurator/save")
+async def save_configuration(body: SaveConfigRequest, user: dict = Depends(get_current_user)):
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "project_id": body.project_id,
+        "config": body.config,
+        "result": body.result,
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.cabinet_configs.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/configurator/saved")
+async def list_saved_configs(user: dict = Depends(get_current_user)):
+    cursor = db.cabinet_configs.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1)
+    return [c async for c in cursor]
+
+
+@api_router.get("/configurator/saved/{config_id}")
+async def get_saved_config(config_id: str, user: dict = Depends(get_current_user)):
+    c = await db.cabinet_configs.find_one({"id": config_id, "user_id": user["id"]}, {"_id": 0})
+    if not c:
+        raise HTTPException(status_code=404, detail="Tapılmadı")
+    return c
+
+
 # ---------- Easy Apply: Master Quote Template + One-Click Bid ----------
 class QuoteTemplateUpdate(BaseModel):
     rate_per_m2: Optional[float] = None

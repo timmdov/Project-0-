@@ -133,6 +133,13 @@ export default function Profile() {
               onPress={() => router.push("/easy-apply-template")}
             />
             <MenuItem
+              testID="configurator-link"
+              icon="cube-outline"
+              label="Master-Tech Configurator"
+              desc="Kabinet → BOM + Cut-list + Çertyoj"
+              onPress={() => router.push("/configurator")}
+            />
+            <MenuItem
               testID="blum-tools-link"
               icon="library-outline"
               label="Blum Master Tools"

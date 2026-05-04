@@ -321,6 +321,60 @@ backend:
         comment: |
           Works. POST /api/ai/chat with `{session_id, message: "Salam, mənə 60x60 şkaf üçün neçə vida lazımdır?"}` returned a non-empty Azerbaijani reply from Gemini within ~2s. GET /api/ai/history/{session_id} returns the stored row with `message` + `reply` keys. Minor: history rows are stored as a single document per turn (user + assistant combined) rather than as two separate messages; the review-request spec's wording ("should include both the user message and assistant response") is satisfied by the single-document representation but the client must render both `message` and `reply` fields. Gemini LLM integration is real (not mocked).
 
+  - task: "Master-Tech Configurator: POST /api/configurator/cabinet (BOM + Cut-list + SVG)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Phase 2A — POST /api/configurator/cabinet verified end-to-end against https://mebel-marketplace-1.preview.emergentagent.com/api (see /app/configurator_test.py). 41/41 checks pass for the cabinet endpoint.
+          ✅ Base config (elmar master, 900×850×580, doors=2, drawers=3, shelves=1, soft_close=true) → 200 with required keys: panels, hardware, summary, svg, dimensions. Summary contains panels_count, total_area_m2, total_edging_m, hardware_items, hardware_skus. SVG payload starts with `<svg`. Dimensions echoed verbatim.
+          ✅ Hardware list has ≥2 SKUs and every item carries brand="Blum". CLIP top BLUMOTION (71B3550) + CLIP top mounting plate (175H7100) present; TANDEMBOX antaro M-side appears with qty == drawers_count (3); BLUMOTION for TANDEMBOX (Z70.B500BS) also added because soft_close=true.
+          ✅ Panels include all expected names: Yan panel (sol), Yan panel (sağ), Üst panel, Alt panel, Arxa panel (HDF), Rəf, Qapaq, Çəkməcə frontu.
+          ✅ has_lift_door=true → hardware contains "AVENTOS HF medium" (SKU 20K2C00.05); panels DROP "Qapaq" and INCLUDE "Lift qapaq (front)".
+          ✅ has_servo_drive=true → hardware contains "SERVO-DRIVE" (Z10NE020A).
+          ✅ push_to_open=true → hardware contains "TIP-ON" (T55.7150S).
+          ✅ Role guard: customer (customer@mebelustasi.az) is allowed (200) since require_role accepts master/designer/factory/customer.
+          ✅ No-auth → 401 "Avtorizasiya tələb olunur".
+          ✅ Invalid dims: width_mm=0 → 422; height_mm=10 → 422 (Pydantic ge=200 boundary works).
+
+  - task: "Master-Tech Configurator: POST /api/configurator/save"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ POST /api/configurator/save with body {config:<previous request>, result:<previous response>} as elmar → 200 and the response carries id (uuid) + user_id (elmar's id) + user_name + project_id + config + result + created_at.
+          ✅ Same call as kamran (different master) → 200 — second saved doc owned by kamran.
+          ✅ Without Authorization header → 401 "Avtorizasiya tələb olunur".
+
+  - task: "Master-Tech Configurator: GET /api/configurator/saved + /saved/{id}"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          ✅ GET /api/configurator/saved as elmar → 200 list scoped to elmar only (user_ids set has cardinality 1) and includes the just-saved id.
+          ✅ GET /api/configurator/saved as kamran → 200 list does NOT include elmar's saved id (no cross-user leak).
+          ✅ GET /api/configurator/saved/{elmar_id} as elmar → 200 with matching id.
+          ✅ GET /api/configurator/saved/{elmar_id} as kamran (wrong user) → 404 "Tapılmadı" — query is scoped by `{id, user_id}` so foreign access correctly maps to 404, not 200/403.
+          ✅ GET /api/configurator/saved/does-not-exist → 404.
+
   - task: "Existing auth + 7 roles + role-based directory"
     implemented: true
     working: true
@@ -500,6 +554,20 @@ test_plan:
   test_priority: "high_first"
 
 agent_communication:
+  - agent: "testing"
+    message: |
+      Mobilio Phase 2A — Master-Tech Configurator endpoints verified end-to-end against https://mebel-marketplace-1.preview.emergentagent.com/api.
+      /app/configurator_test.py: 54/54 checks pass. All three configurator tasks set to working:true, needs_retesting:false.
+
+      ✅ POST /api/configurator/cabinet — base config returns panels (8 expected names: Yan sol/sağ, Üst, Alt, Arxa HDF, Rəf, Qapaq, Çəkməcə frontu), hardware list with brand="Blum" and ≥2 SKUs (CLIP top + mounting plate, plus TANDEMBOX×3 since drawers=3 and BLUMOTION soft-close add-on), summary {panels_count,total_area_m2,total_edging_m,hardware_items,hardware_skus}, svg starting with `<svg`, dimensions echoed.
+      ✅ Variant flags work: has_lift_door=true → AVENTOS HF in hardware AND "Qapaq" panel removed in favour of "Lift qapaq (front)"; has_servo_drive=true → SERVO-DRIVE present; push_to_open=true → TIP-ON present.
+      ✅ Auth/role: customer is allowed (200) per spec; no-auth → 401; invalid dims width=0/height=10 → 422.
+      ✅ POST /api/configurator/save — 200 with id+user_id; cross-user save isolated; no-auth 401.
+      ✅ GET /api/configurator/saved — list scoped to current user only; no leak across elmar↔kamran.
+      ✅ GET /api/configurator/saved/{id} — owner 200; wrong user 404; bogus id 404.
+
+      No 500s, no schema mismatches, no auth leaks. Backend is green — main agent can summarise and finish Phase 2A.
+
   - agent: "testing"
     message: |
       Round 4 — Mobilio Phase 1 new task groups tested against https://mebel-marketplace-1.preview.emergentagent.com/api.

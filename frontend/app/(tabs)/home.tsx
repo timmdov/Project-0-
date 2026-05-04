@@ -188,6 +188,22 @@ export default function Home() {
           </View>
         </View>
 
+        {/* Master-Tech Configurator banner — Pro Panel */}
+        {isPro && (
+          <View style={[styles.section, { paddingHorizontal: spacing.md }]}>
+            <TouchableOpacity testID="configurator-banner" style={styles.configBanner} onPress={() => router.push("/configurator")}>
+              <View style={styles.configIcon}>
+                <Ionicons name="cube-outline" size={28} color="#fff" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.configTitle}>Master-Tech Configurator</Text>
+                <Text style={styles.configSub}>Kabinet ölçüsü → BOM + Cut-list + texniki çertyoj</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Blum Master Tools — visible for Pro Panel */}
         {isPro && (
           <View style={[styles.section, { paddingHorizontal: spacing.md }]}>
@@ -415,6 +431,14 @@ const styles = StyleSheet.create({
   blumLogoText: { color: "#000", fontWeight: "900", fontSize: 12 },
   blumTitle: { fontSize: 15, fontWeight: "800", color: colors.primaryDark },
   blumSub: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  configBanner: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#7C3AED",
+    padding: 14, borderRadius: radius.lg,
+  },
+  configIcon: { width: 52, height: 52, borderRadius: 8, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
+  configTitle: { fontSize: 15, fontWeight: "800", color: "#fff" },
+  configSub: { fontSize: 11, color: "rgba(255,255,255,0.85)", marginTop: 2 },
   prodCard: {
     width: 160,
     backgroundColor: "#fff",
