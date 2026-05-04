@@ -170,6 +170,74 @@ export default function Home() {
           </View>
         )}
 
+        {/* 🛠️ Master Tools — unified Pro Panel toolbox */}
+        {isPro && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Ionicons name="hammer" size={16} color={colors.primaryDark} />
+                <Text style={styles.sectionTitle}>Master Tools</Text>
+              </View>
+              <Text style={{ color: colors.textLight, fontSize: 11 }}>Pro Panel</Text>
+            </View>
+
+            <View style={styles.toolsGrid}>
+              <TouchableOpacity
+                testID="tool-configurator"
+                style={[styles.toolCard, { backgroundColor: "#7C3AED" }]}
+                onPress={() => router.push("/configurator")}
+                activeOpacity={0.85}
+              >
+                <View style={styles.toolIcon}>
+                  <Ionicons name="cube-outline" size={26} color="#fff" />
+                </View>
+                <Text style={styles.toolTitle}>Configurator</Text>
+                <Text style={styles.toolSub}>Kabinet → BOM + Cut-list</Text>
+                <View style={styles.toolBadge}><Text style={styles.toolBadgeText}>NEW</Text></View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                testID="tool-blum"
+                style={[styles.toolCard, { backgroundColor: "#FFC107" }]}
+                onPress={() => router.push("/blum-tools")}
+                activeOpacity={0.85}
+              >
+                <View style={[styles.toolIcon, { backgroundColor: "rgba(0,0,0,0.15)" }]}>
+                  <Text style={{ color: "#000", fontWeight: "900", fontSize: 11 }}>Blum®</Text>
+                </View>
+                <Text style={[styles.toolTitle, { color: "#000" }]}>Blum Tools</Text>
+                <Text style={[styles.toolSub, { color: "rgba(0,0,0,0.7)" }]}>Şablon kitabxanası</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                testID="tool-easy"
+                style={[styles.toolCard, { backgroundColor: "#0EA5E9" }]}
+                onPress={() => router.push("/easy-apply-template")}
+                activeOpacity={0.85}
+              >
+                <View style={styles.toolIcon}>
+                  <Ionicons name="flash" size={26} color="#fff" />
+                </View>
+                <Text style={styles.toolTitle}>Easy Apply</Text>
+                <Text style={styles.toolSub}>Tender şablonu ⚡</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                testID="tool-cutting"
+                style={[styles.toolCard, { backgroundColor: "#10B981" }]}
+                onPress={() => router.push("/cutting-new")}
+                activeOpacity={0.85}
+              >
+                <View style={styles.toolIcon}>
+                  <Ionicons name="cut-outline" size={26} color="#fff" />
+                </View>
+                <Text style={styles.toolTitle}>Sex-ə kəsim</Text>
+                <Text style={styles.toolSub}>CNC sifarişi</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {/* Mebel Hub — new industrial roles */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -188,35 +256,7 @@ export default function Home() {
           </View>
         </View>
 
-        {/* Master-Tech Configurator banner — Pro Panel */}
-        {isPro && (
-          <View style={[styles.section, { paddingHorizontal: spacing.md }]}>
-            <TouchableOpacity testID="configurator-banner" style={styles.configBanner} onPress={() => router.push("/configurator")}>
-              <View style={styles.configIcon}>
-                <Ionicons name="cube-outline" size={28} color="#fff" />
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.configTitle}>Master-Tech Configurator</Text>
-                <Text style={styles.configSub}>Kabinet ölçüsü → BOM + Cut-list + texniki çertyoj</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={22} color="#fff" />
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Blum Master Tools — visible for Pro Panel */}
-        {isPro && (
-          <View style={[styles.section, { paddingHorizontal: spacing.md }]}>
-            <TouchableOpacity testID="blum-tools-banner" style={styles.blumBanner} onPress={() => router.push("/blum-tools")}>
-              <View style={styles.blumLogo}><Text style={styles.blumLogoText}>Blum®</Text></View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.blumTitle}>Blum Master Tools</Text>
-                <Text style={styles.blumSub}>CLIP top, TANDEMBOX, AVENTOS — texniki şablonlar və quraşdırma videoları</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={22} color={colors.primaryDark} />
-            </TouchableOpacity>
-          </View>
-        )}
+        {/* Master-Tech Configurator + Blum banners moved into "Master Tools" grid above */}
 
         {/* İKEL MT Pinned brand */}
         <View style={styles.section}>
@@ -439,6 +479,32 @@ const styles = StyleSheet.create({
   configIcon: { width: 52, height: 52, borderRadius: 8, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
   configTitle: { fontSize: 15, fontWeight: "800", color: "#fff" },
   configSub: { fontSize: 11, color: "rgba(255,255,255,0.85)", marginTop: 2 },
+  toolsGrid: {
+    flexDirection: "row", flexWrap: "wrap", gap: 10,
+    paddingHorizontal: spacing.md,
+  },
+  toolCard: {
+    width: "48%",
+    minHeight: 130,
+    borderRadius: radius.lg,
+    padding: 14,
+    justifyContent: "space-between",
+    position: "relative",
+  },
+  toolIcon: {
+    width: 44, height: 44, borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.22)",
+    alignItems: "center", justifyContent: "center",
+  },
+  toolTitle: { color: "#fff", fontWeight: "900", fontSize: 15, marginTop: 14 },
+  toolSub: { color: "rgba(255,255,255,0.85)", fontSize: 11, fontWeight: "600", marginTop: 2 },
+  toolBadge: {
+    position: "absolute", top: 10, right: 10,
+    backgroundColor: "#FBBF24",
+    paddingHorizontal: 6, paddingVertical: 2,
+    borderRadius: 4,
+  },
+  toolBadgeText: { color: "#000", fontSize: 9, fontWeight: "900" },
   prodCard: {
     width: 160,
     backgroundColor: "#fff",
