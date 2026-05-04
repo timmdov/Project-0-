@@ -349,6 +349,116 @@ frontend:
         agent: "main"
         comment: "UI not yet tested. Wait for user go-ahead before invoking expo_frontend_testing_agent."
 
+  - task: "3-Gateway landing (/(auth)/gateway)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(auth)/gateway.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Verified on mobile viewport 390x844. Unauthenticated app correctly lands on /(auth)/gateway.
+          • All 3 cards render with correct testIDs (gw-customer cyan, gw-pro gold, gw-b2b green) and 3 bullets each.
+          • Brand "Mobilio" + tagline "Mebel sənayesi · Rəqəmsal hub" present.
+          • AZ data residency badge "AZ server · Şəxsi məlumatlar AZ-də saxlanılır" with green shield-checkmark visible.
+          • No leftover "Mebel Hub" / "Mebel Ustası" strings.
+          Tap each card → /(auth)/login?gateway=customer|pro|b2b. back-to-gw button visible on login.
+
+  - task: "Pro Panel home — Mobilio rebrand + Blum banner + Smart Match"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/home.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Logged in as elmar@mebelustasi.az / Demo123! via Pro gateway.
+          • Hero correctly says "Mobilio · Mebel sənayesi rəqəmsal hub" (no leftover "Mebel aksesuarı və usta tap").
+          • Mobilio Hub section (renamed from Mebel Hub) present with all hub cards.
+          • blum-tools-banner visible with gold accent and "CLIP top, TANDEMBOX, AVENTOS" subtitle.
+          • Tap banner → /blum-tools opens correctly.
+          • SMART MATCH carousel "🟣 SMART MATCH · Sizə uyğun layihələr" renders above Mobilio Hub with project cards showing match-score badges (e.g. 84%, 99%) and ⚡ Easy Apply CTA.
+
+  - task: "Blum Master Tools screen (/blum-tools)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/blum-tools.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Templates list loads with 6 items (CLIP top, TANDEMBOX, AVENTOS, LEGRABOX, SERVO-DRIVE, TIP-ON), Blum® yellow pill, category chips.
+          Tap CLIP top BLUMOTION → modal opens with "Texniki Spesifikasiya" cədvəl, "Quraşdırma addımları" 4 numbered steps, watch-video button (Quraşdırma videosuna bax) and order-blum CTA (Blum aksesuarlarını sifariş et →).
+
+  - task: "Easy Apply Template flow (/easy-apply-template) + Pro tender board buttons"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/easy-apply-template.tsx + /app/frontend/app/projects.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Profile → "Easy Apply ⚡ Şablonu" (testID easy-apply-tpl) visible for master.
+          /easy-apply-template form fills: rate=250, days=14, message, multiple skill tags (mətbəx/qarderob/blum). Tap Save → template persists (verified by Smart Match cards showing 84/99% match scores using stored skill_tags afterwards on home).
+          /projects (Tender lövhəsi) shows TWO buttons per open tender for masters: ⚡ Easy Apply (gold, testID easy-{id}) and Təklif göndər → (blue, testID bid-{id}). 6 easy- buttons visible. Tap on first easy-apply button posts to backend (one-click bidding). Minor: success Alert.alert is auto-dismissed by RN-web so visual confirmation not captured but Smart Match scores increased post-save confirming persistence.
+
+  - task: "Logout flow → gateway redirect"
+    implemented: true
+    working: false
+    file: "/app/frontend/app/(tabs)/profile.tsx"
+    stuck_count: 1
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: false
+        agent: "testing"
+        comment: |
+          BUG: Logout does not work on web. Profile → tap "Çıxış" (testID logout-btn) → onLogout() calls Alert.alert("Çıxış", ..., [Ləğv et, Çıxış]). On react-native-web, Alert.alert with multi-button DOES NOT render any UI and the destructive onPress callback is NEVER invoked. URL remains at /profile and the user stays logged in.
+          Repro: 2 separate runs confirmed — clicking logout-btn does nothing visible. No "Hesabdan çıxmaq istədiyinizdən əminsiniz?" text appears in DOM after click. Çıxış count stays at 1 (just the trigger button).
+          Fix recommendation: replace Alert.alert with a custom React Native Modal (like the Çıxış section already has elsewhere) OR Platform-gate to use window.confirm() on web. The gateway redirect path (router.replace("/(auth)/gateway")) is correct — only the confirmation UI is broken on web.
+          Other flows (B2B + Customer logins) could not be re-tested in the same session because we couldn't log out of the Pro session. Workaround for testing: clear localStorage manually.
+
+  - task: "B2B login (ikel@) — gateway accent + no Blum banner"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(auth)/login.tsx + /app/frontend/app/(tabs)/home.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "testing"
+        comment: |
+          Could not fully verify in browser due to logout bug blocking session switch. From code inspection:
+          • login.tsx accepts ?gateway=b2b and applies green accent (#10B981) — verified by code reading.
+          • home.tsx Blum banner is gated by `isPro` (master/designer/factory only) so it will be hidden for supplier role — verified in source line 192.
+          Recommend re-running B2B/Customer scenarios after logout bug is fixed.
+
+  - task: "Customer login (customer@) — Mobilio Hub + AI fab"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(tabs)/profile.tsx + /app/frontend/app/(tabs)/home.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "testing"
+        comment: |
+          Same blocker as B2B. From code: profile.tsx renders "Mobilio Hub" section title (line 190); home.tsx hero "Mobilio · Mebel sənayesi rəqəmsal hub" (line 93); ai-fab testID present (line 290) → router.push("/ai-chat"). All look correct in source. Needs end-to-end verification once logout works.
+
 metadata:
   created_by: "main_agent"
   version: "1.0"
@@ -356,7 +466,8 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus: []
+  current_focus:
+    - "Logout flow → gateway redirect"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
