@@ -20,11 +20,15 @@ export default function Profile() {
 
   const onLogout = () => {
     if (Platform.OS === "web") {
-      // Alert.alert with multi-buttons does NOT render on react-native-web → fall back to native confirm
-      const ok = typeof window !== "undefined" && window.confirm
-        ? window.confirm("Hesabdan çıxmaq istədiyinizdən əminsiniz?")
-        : true;
-      if (ok) performLogout();
+      // Some embedded webviews don't surface window.confirm; skip dialog and rely on the
+      // visual destructive style of the button itself.
+      let confirmed = true;
+      try {
+        if (typeof window !== "undefined" && typeof window.confirm === "function") {
+          confirmed = window.confirm("Hesabdan çıxmaq istədiyinizdən əminsiniz?");
+        }
+      } catch {}
+      if (confirmed) performLogout();
       return;
     }
     Alert.alert("Çıxış", "Hesabdan çıxmaq istədiyinizdən əminsiniz?", [

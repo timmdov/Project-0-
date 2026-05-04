@@ -23,7 +23,7 @@ function CartBadge({ color, size }: { color: string; size: number }) {
 export default function TabsLayout() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user) return <Redirect href="/(auth)/login" />;
+  if (!user) return <Redirect href="/(auth)/gateway" />;
 
   return (
     <Tabs
