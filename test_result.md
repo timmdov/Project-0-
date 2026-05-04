@@ -375,6 +375,53 @@ backend:
           ✅ GET /api/configurator/saved/{elmar_id} as kamran (wrong user) → 404 "Tapılmadı" — query is scoped by `{id, user_id}` so foreign access correctly maps to 404, not 200/403.
           ✅ GET /api/configurator/saved/does-not-exist → 404.
 
+  - task: "Vendor Product CRUD (/api/vendor/products)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Phase 4 — verified end-to-end against https://mebel-marketplace-1.preview.emergentagent.com/api (see /app/phase4_test.py). 14/14 checks pass.
+          ✅ GET /api/vendor/products as ikel (supplier) → 200 list, all rows are scoped to vendor_id=ikel (no cross-vendor leak).
+          ✅ POST /api/vendor/products body {name:"Blum CLIP top", brand:"Blum", category:"Menteşə", unit_price:12, sale_price:9, stock_level:50} → 200 with id (uuid), vendor_id matching ikel, discount_pct=25 (correct: 1 - 9/12 = 25%).
+          ✅ POST without sale_price (unit_price=15 only) → discount_pct=None.
+          ✅ POST with sale_price=15, unit_price=10 (sale ≥ unit) → discount_pct=None (helper returns None when sale<=0 or sale>=unit, so no negative discount can leak).
+          ✅ PUT /api/vendor/products/{id} change name="Blum CLIP top BLUMOTION" + sale_price=10 (unit=20) → 200 with updated name and recalculated discount_pct=50.
+          ✅ DELETE /api/vendor/products/{id} of own product → 200 {"ok":true}.
+          ✅ DELETE other vendor's product (mdf supplier creates one, ikel tries to delete) → 404 "Tapılmadı" (filter `{id, vendor_id:user.id}` matches nothing, deleted_count=0 → 404).
+          ✅ As customer: GET/POST/PUT/DELETE → 403 "İcazə yoxdur" (require_role("supplier","vendor","factory")).
+          ✅ Without auth header: GET → 401, POST → 401 "Avtorizasiya tələb olunur".
+          No 500s, no schema mismatches, no auth leaks. Notes: factory role is also allowed by require_role per server source — review-request only specified supplier/vendor but factory access does not break the contract.
+
+  - task: "Master Ranking & Badges (GET /api/masters/{id}/ranking)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: |
+          Phase 4 — verified. 5/5 checks pass.
+          ✅ Picked first master from GET /api/masters (list size = 4) → GET /api/masters/{mid}/ranking → 200 with full schema:
+             - tier ∈ ["Bürünc","Gümüş","Qızıl","Platin"] (got "Bürünc")
+             - rating: 4.9 (number)
+             - reviews_count: 0 (int)
+             - projects_done: 0 (int) — counted from accepted proposals where designer_id==mid
+             - badges: list of 3 dicts each with keys {id,label,color,icon} (e.g. blum-expert/Blum Mütəxəssisi, verified, fav)
+             - perks: list of 2 strings (Bürünc tier perks: "Standart axın", "Adi dəstək")
+          ✅ No Authorization header required — endpoint is public (returns 200 with no Bearer token).
+          ✅ GET /api/masters/{random-uuid}/ranking → 404 "Tapılmadı".
+          ✅ GET /api/masters/{customer_id}/ranking → 404 (query filters role∈[master,designer,factory] so customer ids correctly map to 404).
+          No 500s.
+
   - task: "Existing auth + 7 roles + role-based directory"
     implemented: true
     working: true
@@ -554,6 +601,27 @@ test_plan:
   test_priority: "high_first"
 
 agent_communication:
+  - agent: "testing"
+    message: |
+      Mobilio Phase 4 — Vendor Product CRUD + Master Ranking verified end-to-end against https://mebel-marketplace-1.preview.emergentagent.com/api (see /app/phase4_test.py). 25/25 checks pass — backend is GREEN.
+
+      ✅ Vendor Product CRUD (/api/vendor/products) — 14/14:
+        * GET as ikel (supplier) → 200, vendor-scoped list, no cross-vendor leak.
+        * POST {sale=9, unit=12} → discount_pct=25 ✓
+        * POST without sale_price → discount_pct=null ✓
+        * POST with sale=15, unit=10 (sale ≥ unit) → discount_pct=null (no negative leak) ✓
+        * PUT name + sale_price=10/unit=20 → discount_pct=50 recalculated ✓
+        * DELETE own → 200 ok; DELETE other vendor's product (mdf id) → 404 "Tapılmadı"
+        * Customer GET/POST/PUT/DELETE → 403; no-auth GET/POST → 401
+
+      ✅ Master Ranking (/api/masters/{id}/ranking) — 5/5:
+        * Public endpoint (no auth required). Picked first master, response carries tier ∈ ["Bürünc","Gümüş","Qızıl","Platin"] (got "Bürünc"), rating, reviews_count, projects_done (counted from accepted proposals), badges (list of {id,label,color,icon} — 3 badges incl. blum-expert/verified/fav), perks (list of strings; 2 perks for Bürünc tier).
+        * Random uuid → 404; customer id → 404 (role filter ∈ master/designer/factory).
+
+      ✅ Regression — 6/6: POST /auth/login, GET /loyalty/me, GET /notifications, GET /help/faq, GET /blum/templates (6 items), POST /configurator/cabinet basic call all return 200.
+
+      No 500s, no schema mismatches, no auth leaks. Main agent can summarise and finish Phase 4.
+
   - agent: "testing"
     message: |
       Mobilio Phase 2A — Master-Tech Configurator endpoints verified end-to-end against https://mebel-marketplace-1.preview.emergentagent.com/api.

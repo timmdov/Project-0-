@@ -87,9 +87,9 @@ export default function Profile() {
             <MenuItem
               testID="vendor-products"
               icon="cube-outline"
-              label="Məhsullarım"
-              desc="Əlavə et, redaktə et"
-              onPress={() => router.push("/vendor-products")}
+              label="Məhsullarım (CRUD ⚡)"
+              desc="Əlavə · Redaktə · Sil · Endirim faizi"
+              onPress={() => router.push("/vendor/products")}
             />
             <MenuItem
               testID="vendor-orders"

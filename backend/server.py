@@ -1750,6 +1750,118 @@ async def help_faq(category: Optional[str] = None, q: Optional[str] = None):
     return {"categories": cats, "items": items}
 
 
+# ---------- Vendor Product CRUD ----------
+class ProductCreateUpdate(BaseModel):
+    name: str
+    category: Optional[str] = None
+    brand: Optional[str] = None
+    description: Optional[str] = None
+    image: Optional[str] = None
+    unit_price: float = Field(ge=0)
+    sale_price: Optional[float] = Field(default=None, ge=0)
+    stock_level: int = Field(default=0, ge=0)
+    sku: Optional[str] = None
+
+
+def _vendor_filter(user: dict) -> dict:
+    return {"vendor_id": user["id"]}
+
+
+@api_router.post("/vendor/products")
+async def vendor_create_product(body: ProductCreateUpdate, user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    doc = {
+        "id": str(uuid.uuid4()),
+        "vendor_id": user["id"],
+        "vendor_name": user["name"],
+        **body.model_dump(),
+        "discount_pct": _discount_pct(body.unit_price, body.sale_price),
+        "created_at": datetime.now(timezone.utc),
+    }
+    await db.products.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.put("/vendor/products/{product_id}")
+async def vendor_update_product(product_id: str, body: ProductCreateUpdate, user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    p = await db.products.find_one({"id": product_id, **_vendor_filter(user)})
+    if not p:
+        raise HTTPException(status_code=404, detail="Məhsul tapılmadı və ya sizin deyil")
+    update = {**body.model_dump(), "discount_pct": _discount_pct(body.unit_price, body.sale_price)}
+    await db.products.update_one({"id": product_id}, {"$set": update})
+    fresh = await db.products.find_one({"id": product_id}, {"_id": 0})
+    return fresh
+
+
+@api_router.delete("/vendor/products/{product_id}")
+async def vendor_delete_product(product_id: str, user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    r = await db.products.delete_one({"id": product_id, **_vendor_filter(user)})
+    if r.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Tapılmadı")
+    return {"ok": True}
+
+
+@api_router.get("/vendor/products")
+async def vendor_list_my_products(user: dict = Depends(require_role("supplier", "vendor", "factory"))):
+    cursor = db.products.find(_vendor_filter(user), {"_id": 0}).sort("created_at", -1)
+    return [p async for p in cursor]
+
+
+def _discount_pct(unit: float, sale: Optional[float]) -> Optional[int]:
+    if not sale or sale <= 0 or sale >= unit or unit <= 0:
+        return None
+    return int(round((1 - sale / unit) * 100))
+
+
+# ---------- Master Badges & Ranking ----------
+def _master_tier(rating: float = 0.0, reviews: int = 0, projects: int = 0) -> str:
+    score = (rating or 4.5) * 20 + min(reviews, 100) + min(projects, 50) * 2
+    if score >= 280: return "Platin"
+    if score >= 220: return "Qızıl"
+    if score >= 160: return "Gümüş"
+    return "Bürünc"
+
+
+def _master_badges(user: dict, projects: int = 0, reviews: int = 0) -> List[dict]:
+    badges = []
+    services = user.get("services") or []
+    tags = (user.get("quote_template") or {}).get("skill_tags") or []
+    if "blum" in [s.lower() for s in services + tags]:
+        badges.append({"id": "blum-expert", "label": "Blum Mütəxəssisi", "color": "#FFC107", "icon": "ribbon"})
+    if user.get("verified"):
+        badges.append({"id": "verified", "label": "Təsdiqlənmiş Usta", "color": "#0EA5E9", "icon": "checkmark-circle"})
+    if (user.get("rating") or 0) >= 4.8:
+        badges.append({"id": "fav", "label": "Müştəri Sevimlisi", "color": "#EC4899", "icon": "heart"})
+    if projects >= 20:
+        badges.append({"id": "speed", "label": "Sürətli Montajçı", "color": "#10B981", "icon": "rocket"})
+    return badges
+
+
+@api_router.get("/masters/{master_id}/ranking")
+async def master_ranking(master_id: str):
+    m = await db.users.find_one({"id": master_id, "role": {"$in": ["master", "designer", "factory"]}}, {"_id": 0, "password_hash": 0})
+    if not m:
+        raise HTTPException(status_code=404, detail="Tapılmadı")
+    projects_done = await db.proposals.count_documents({"designer_id": master_id, "status": "accepted"})
+    reviews_n = m.get("reviews_count") or 0
+    rating = m.get("rating") or 4.5
+    tier = _master_tier(rating, reviews_n, projects_done)
+    return {
+        "master_id": master_id,
+        "tier": tier,
+        "rating": rating,
+        "reviews_count": reviews_n,
+        "projects_done": projects_done,
+        "badges": _master_badges(m, projects_done, reviews_n),
+        "perks": {
+            "Bürünc": ["Standart axın", "Adi dəstək"],
+            "Gümüş": ["10% endirimli çatdırılma", "Prioritet dəstək"],
+            "Qızıl": ["20% endirimli çatdırılma", "VIP profil rozeti", "Featured listings"],
+            "Platin": ["İKEL MT-də növbəsiz xidmət", "ən aşağı çatdırılma tarifləri", "Hər ay 50 AZN bonus"],
+        }[tier],
+    }
+
+
 # ---------- AI Mebelist Assistant (Gemini) ----------
 AI_SYSTEM_PROMPT = (
     "Sən 'Mebelist AI'-sən — Azərbaycanda Mebel Hub platformasının 24/7 assistanı. "

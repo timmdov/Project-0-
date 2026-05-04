@@ -16,6 +16,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, HERO_BG, AZN } from "../../src/theme";
 import { api } from "../../src/api";
+import LanguageSwitch from "../../src/LanguageSwitch";
 import { useAuth } from "../../src/AuthContext";
 import { useCart } from "../../src/CartContext";
 
@@ -91,10 +92,13 @@ export default function Home() {
           <View style={styles.heroContent}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
               <Text style={styles.heroHi}>Salam, {user?.name?.split(" ")[0]}</Text>
-              <TouchableOpacity testID="bell-btn" onPress={() => router.push("/notifications")} style={styles.bellWrap}>
-                <Ionicons name="notifications-outline" size={20} color="#fff" />
-                <View style={styles.bellDot} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <LanguageSwitch inverse />
+                <TouchableOpacity testID="bell-btn" onPress={() => router.push("/notifications")} style={styles.bellWrap}>
+                  <Ionicons name="notifications-outline" size={20} color="#fff" />
+                  <View style={styles.bellDot} />
+                </TouchableOpacity>
+              </View>
             </View>
             <Text style={styles.heroTitle}>Mobilio · Mebel sənayesi{"\n"}rəqəmsal hub</Text>
             <View style={styles.searchBox} testID="home-search-box">
